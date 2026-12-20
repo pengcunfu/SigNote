@@ -1,0 +1,413 @@
+/* ==========================================================================
+   所见即所得编辑区（Milkdown / ProseMirror）的 Typora 风格排版
+   ========================================================================== */
+
+.milkdown {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--bg);
+  user-select: text;
+  cursor: text;
+}
+
+.milkdown .ProseMirror {
+  max-width: var(--editor-line-width);
+  margin: 0 auto;
+  padding: 44px 56px 45vh;
+  font-family: var(--font-editor);
+  font-size: var(--editor-font-size);
+  line-height: 1.75;
+  color: var(--text);
+  outline: none;
+  word-break: break-word;
+  caret-color: var(--accent);
+}
+
+.ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.ProseMirror p {
+  margin: 0.72em 0;
+}
+
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3,
+.ProseMirror h4,
+.ProseMirror h5,
+.ProseMirror h6 {
+  color: var(--text-strong);
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 1.35em 0 0.55em;
+}
+
+.ProseMirror h1 {
+  font-size: 1.9em;
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--border);
+}
+
+.ProseMirror h2 {
+  font-size: 1.5em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--border);
+}
+
+.ProseMirror h3 {
+  font-size: 1.28em;
+}
+
+.ProseMirror h4 {
+  font-size: 1.1em;
+}
+
+.ProseMirror h5 {
+  font-size: 1em;
+}
+
+.ProseMirror h6 {
+  font-size: 0.92em;
+  color: var(--text-muted);
+}
+
+.ProseMirror a {
+  color: var(--accent);
+  text-decoration: none;
+  cursor: text;
+}
+
+.ProseMirror a:hover {
+  text-decoration: underline;
+}
+
+.ProseMirror strong {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.ProseMirror em {
+  font-style: italic;
+}
+
+.ProseMirror del {
+  color: var(--text-muted);
+}
+
+.ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--bg-code-inline);
+  padding: 0.14em 0.38em;
+  border-radius: 4px;
+  color: var(--text-strong);
+}
+
+.ProseMirror pre {
+  position: relative;
+  margin: 1em 0;
+  padding: 14px 16px;
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  line-height: 1.62;
+  color: var(--code-text);
+  tab-size: 4;
+}
+
+.ProseMirror pre code {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: inherit;
+  white-space: pre;
+}
+
+.ProseMirror pre.sl-codeblock::before {
+  content: attr(data-language);
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  color: var(--text-faint);
+  text-transform: lowercase;
+  pointer-events: none;
+}
+
+.ProseMirror blockquote {
+  margin: 1em 0;
+  padding: 0.15em 0 0.15em 1em;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-muted);
+}
+
+.ProseMirror blockquote > :first-child {
+  margin-top: 0.2em;
+}
+
+.ProseMirror blockquote > :last-child {
+  margin-bottom: 0.2em;
+}
+
+.ProseMirror ul,
+.ProseMirror ol {
+  margin: 0.72em 0;
+  padding-left: 1.65em;
+}
+
+.ProseMirror li {
+  margin: 0.24em 0;
+}
+
+.ProseMirror li > p {
+  margin: 0.28em 0;
+}
+
+.ProseMirror li > ul,
+.ProseMirror li > ol {
+  margin: 0.2em 0;
+}
+
+.ProseMirror li[data-item-type='task'] {
+  list-style: none;
+  position: relative;
+}
+
+.ProseMirror li[data-item-type='task'] > .milkdown-task-checkbox {
+  position: absolute;
+  left: -1.45em;
+  top: 0.42em;
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.ProseMirror li[data-item-type='task'][data-checked='true'] > p {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.ProseMirror hr {
+  border: none;
+  border-top: 2px solid var(--border);
+  margin: 1.8em 0;
+}
+
+.ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  vertical-align: middle;
+}
+
+.ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ProseMirror table {
+  border-collapse: collapse;
+  margin: 1em 0;
+  overflow: hidden;
+  table-layout: fixed;
+  width: 100%;
+}
+
+.ProseMirror th,
+.ProseMirror td {
+  border: 1px solid var(--border-strong);
+  padding: 6px 12px;
+  vertical-align: top;
+  min-width: 72px;
+  position: relative;
+}
+
+.ProseMirror th {
+  background: var(--bg-code);
+  font-weight: 600;
+  text-align: left;
+}
+
+.ProseMirror th p,
+.ProseMirror td p {
+  margin: 0.15em 0;
+}
+
+.ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.ProseMirror .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.ProseMirror .ProseMirror-gapcursor::after {
+  border-top-color: var(--text-strong);
+}
+
+/* 查找命中高亮（所见即所得与源码模式共用） */
+.sl-find-match {
+  background: var(--bg-mark);
+  border-radius: 2px;
+  color: inherit;
+}
+
+.sl-find-current {
+  background: var(--bg-mark-current);
+  box-shadow: 0 0 0 1px var(--bg-mark-current);
+}
+
+/* ==========================================================================
+   highlight.js 令牌配色（变量随明暗主题切换）
+   ========================================================================== */
+.hljs-comment,
+.hljs-quote {
+  color: var(--hl-comment);
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag {
+  color: var(--hl-keyword);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--hl-string);
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--hl-number);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: var(--hl-title);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--hl-attr);
+}
+.hljs-type,
+.hljs-title.class_,
+.hljs-class .hljs-title {
+  color: var(--hl-type);
+}
+.hljs-built_in,
+.hljs-params {
+  color: var(--hl-builtin);
+}
+.hljs-literal,
+.hljs-boolean {
+  color: var(--hl-literal);
+}
+.hljs-meta,
+.hljs-meta .hljs-keyword {
+  color: var(--hl-meta);
+}
+.hljs-tag,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: var(--hl-tag);
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-property {
+  color: var(--hl-variable);
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+.hljs-deletion {
+  background: var(--error-bg);
+}
+
+/* ==========================================================================
+   源码模式（CodeMirror 6）
+   ========================================================================== */
+.source-host {
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.source-host .cm-editor {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: calc(var(--editor-font-size) * 0.94);
+}
+
+.source-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.source-host .cm-scroller {
+  font-family: inherit;
+  line-height: 1.68;
+  overflow: auto;
+}
+
+.source-host .cm-content {
+  max-width: var(--editor-line-width);
+  margin: 0 auto;
+  padding: 36px 24px 45vh;
+  caret-color: var(--accent);
+}
+
+.source-host .cm-line {
+  padding: 0 8px;
+}
+
+.source-host .cm-gutters {
+  background: transparent;
+  border: none;
+  color: var(--text-faint);
+  padding-left: 10px;
+  font-size: 0.86em;
+}
+
+.source-host .cm-activeLine {
+  background: var(--bg-hover);
+}
+
+.source-host .cm-activeLineGutter {
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.source-host .cm-selectionBackground,
+.source-host .cm-focused .cm-selectionBackground {
+  background: var(--selection) !important;
+}
+
+.source-host .cm-cursor {
+  border-left-color: var(--accent);
+}

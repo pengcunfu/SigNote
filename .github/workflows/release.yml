@@ -1,0 +1,245 @@
+name: Release
+
+# 发版前请同步：VERSION、SuiLanNote.csproj（Version 等）、CHANGELOG.md，再打标签 vX.Y.Z
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag（须与 VERSION 一致，如 v1.0.0）'
+        required: true
+        default: 'v1.0.0'
+
+env:
+  DOTNET_VERSION: '10.0.x'
+  NODE_VERSION: '24'
+  CSPROJ: SuiLanNote/SuiLanNote.csproj
+  APP_ID: SuiLanNote
+  PRODUCT_NAME: 燧岚笔记
+  ARTIFACT_NAME: SuiLanNote
+  COMPANY_NAME: 燧岚
+  RUNTIME: win-x64
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate version
+        id: version
+        shell: pwsh
+        run: |
+          function Fail([string]$Message) {
+            Write-Error $Message
+            exit 1
+          }
+
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $tag = '${{ github.event.inputs.version }}'.Trim()
+          } else {
+            $tag = '${{ github.ref_name }}'
+          }
+
+          if ($tag -notmatch '^v') { $tag = "v$tag" }
+          $semver = $tag.Substring(1)
+
+          if ($semver -notmatch '^\d+\.\d+\.\d+([-.][\w.-]+)?$') {
+            Fail "Invalid version '$semver'. Use semver: X.Y.Z or X.Y.Z-prerelease"
+          }
+
+          if (-not (Test-Path VERSION)) {
+            Fail 'Missing VERSION file at repository root.'
+          }
+          $versionFile = (Get-Content VERSION -Raw).Trim()
+          if ($versionFile -ne $semver) {
+            Fail @"
+          Version mismatch:
+            Git tag:     $tag ($semver)
+            VERSION:     $versionFile
+
+          Before releasing, set VERSION, SuiLanNote.csproj <Version>, and CHANGELOG ## [$semver], then commit and tag again.
+          "@
+          }
+
+          $csproj = Get-Content SuiLanNote/SuiLanNote.csproj -Raw
+          if ($csproj -notmatch '<Version>\s*([^\s<]+)\s*</Version>') {
+            Fail 'Could not parse <Version> from SuiLanNote.csproj'
+          }
+          $csprojVersion = $Matches[1]
+          if ($csprojVersion -ne $semver) {
+            Fail @"
+          Version mismatch:
+            Git tag:              $semver
+            SuiLanNote.csproj:      $csprojVersion
+
+          Update <Version> in SuiLanNote.csproj to match the tag.
+          "@
+          }
+
+          if ($semver -match '^(\d+)\.(\d+)\.(\d+)') {
+            $assemblyVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+          } else {
+            $assemblyVersion = "$semver.0"
+          }
+
+          $isPrerelease = $semver -match '[-.]'
+          $prereleaseFlag = if ($isPrerelease) { 'true' } else { 'false' }
+
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "semver=$semver" >> $env:GITHUB_OUTPUT
+          "assembly_version=$assemblyVersion" >> $env:GITHUB_OUTPUT
+          "is_prerelease=$prereleaseFlag" >> $env:GITHUB_OUTPUT
+
+          Write-Host "Release version: $tag (assembly: $assemblyVersion, prerelease: $isPrerelease)"
+
+      - name: Verify CHANGELOG entry
+        shell: pwsh
+        run: |
+          $semver = '${{ steps.version.outputs.semver }}'
+          $changelog = Get-Content CHANGELOG.md -Raw -Encoding UTF8
+          $escaped = [regex]::Escape($semver)
+          if ($changelog -notmatch "## \[$escaped\]") {
+            Write-Error "CHANGELOG.md has no '## [$semver]' section. Add release notes before tagging."
+            exit 1
+          }
+          Write-Host "OK: CHANGELOG contains ## [$semver]"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # Vue 单页壳的 dist 会作为 EmbeddedResource 编进 exe；先装依赖并构建。
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Build Vue WebUI
+        run: |
+          cd webui
+          npm ci --no-audit --no-fund
+          npm run build
+
+      # Service-layer unit tests gate the release: a failing suite must never
+      # produce an installer. Only the test project runs, never the WPF host.
+      - name: Run tests
+        run: dotnet test SuiLanNote.Tests/SuiLanNote.Tests.csproj -c Release --nologo
+
+      # 安装程序由 NSIS 生成。windows-latest 通常自带 NSIS，缺失时用 Chocolatey 安装。
+      - name: Ensure NSIS
+        shell: pwsh
+        run: |
+          if (Get-Command makensis -ErrorAction SilentlyContinue) { exit 0 }
+          $candidates = @(
+            "$env:ProgramFiles\NSIS\makensis.exe",
+            "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          )
+          if ($candidates | Where-Object { Test-Path $_ } | Select-Object -First 1) { exit 0 }
+          choco install nsis -y --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed" }
+
+      # 完整发布资产：NSIS 安装包 + 便携 zip + 各自的 SHA256。
+      - name: Package release
+        shell: pwsh
+        run: |
+          ./scripts/package-release.ps1 `
+            -Configuration Release `
+            -Runtime ${{ env.RUNTIME }} `
+            -OutputDir ./artifacts/release
+          if ($LASTEXITCODE -ne 0) { throw "package-release.ps1 failed" }
+
+      - name: Verify release artifacts
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.semver }}'
+          $releaseDir = 'artifacts/release'
+          $expected = @(
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}.zip",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}.zip.sha256",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}-setup.exe",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}-setup.exe.sha256"
+          )
+          foreach ($path in $expected) {
+            if (-not (Test-Path $path)) { throw "发布产物缺失: $path" }
+          }
+
+          $setup = Join-Path $releaseDir "SuiLanNote-$version-${{ env.RUNTIME }}-setup.exe"
+          $setupInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
+          if ($setupInfo.ProductVersion -notlike "$version*") {
+            throw "安装程序 ProductVersion 为 '$($setupInfo.ProductVersion)'，期望 '$version'"
+          }
+          $setupMb = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+          Write-Host "OK: setup ProductVersion $($setupInfo.ProductVersion), $setupMb MB"
+
+          Get-ChildItem -Path $releaseDir -File |
+            Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length/1MB,2)}} |
+            Format-Table -AutoSize
+
+      # 发布说明取自 CHANGELOG.md 中当前版本的条目。
+      - name: Build release notes
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.semver }}'
+          $lines = Get-Content CHANGELOG.md -Encoding UTF8
+          $start = -1
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match "^## \[$([regex]::Escape($version))\]") { $start = $i; break }
+          }
+          if ($start -lt 0) { throw "CHANGELOG.md 缺少 [$version] 条目" }
+          $body = @()
+          for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^## \[') { break }
+            $body += $lines[$i]
+          }
+          $notes = @("## ${{ env.PRODUCT_NAME }} $version", '') + $body
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path $PWD 'RELEASE_NOTES.md'), ($notes -join "`n") + "`n", $utf8NoBom)
+
+      - name: Upload to GitHub Release (tag trigger)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $version = '${{ steps.version.outputs.semver }}'
+          $releaseDir = 'artifacts/release'
+          $assets = @(
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}.zip",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}.zip.sha256",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}-setup.exe",
+            "$releaseDir/SuiLanNote-$version-${{ env.RUNTIME }}-setup.exe.sha256"
+          )
+
+          $ghArgs = @('release', 'create', '${{ github.ref_name }}') + $assets + @(
+            '--repo', '${{ github.repository }}',
+            '--title', "${{ env.PRODUCT_NAME }} $version",
+            '--notes-file', 'RELEASE_NOTES.md')
+          & gh @ghArgs
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+
+      # workflow_dispatch 手动触发时保留最终产物供下载。
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}-${{ steps.version.outputs.semver }}
+          path: |
+            artifacts/release/*.zip
+            artifacts/release/*.exe
+            artifacts/release/*.sha256
+          retention-days: 30

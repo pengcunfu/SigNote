@@ -1,0 +1,75 @@
+# SuiLanNote（燧岚笔记）
+
+[![License](https://img.shields.io/github/license/pengcunfu/SuiLanNote?color=2f81f7)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078d4)](https://github.com/pengcunfu/SuiLanNote/releases/latest)
+[![.NET](https://img.shields.io/badge/.NET-10-512bd4)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![Vue](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org/)
+
+参考 Typora 的 Windows 所见即所得 Markdown 笔记软件：把本地文件夹当作工作区，打开笔记即可直接排版写作，纯 `.md` 文件存储、不绑定私有格式。
+
+[更新日志](CHANGELOG.md) · [架构说明](docs/architecture.md)
+
+## 功能特性
+
+### 所见即所得编辑器
+
+- **实时渲染**：基于 Milkdown（ProseMirror）的 Markdown 编辑器，标题、强调、删除线、行内代码、引用、列表、任务列表、表格、分割线、链接、图片即写即渲染
+- **代码块高亮**：highlight.js 按语言高亮代码块，右上角显示语言标识
+- **源码模式**：`Ctrl+/` 在所见即所得与源码模式（CodeMirror 6）之间切换，内容互通
+- **Typora 风格快捷键**：`Ctrl+1~6` 标题、`Ctrl+B/I/E`、`Ctrl+Shift+K` 代码块、`Ctrl+T` 表格等，完整列表见「帮助 → 快捷键一览」
+- **查找替换**：`Ctrl+F` 高亮全部命中项，支持区分大小写、单条替换与全部替换
+- **链接跳转**：`Ctrl + 点击` 打开外部链接，或跳转到工作区内的其他笔记
+
+### 文件与工作区
+
+- **本地文件夹即工作区**：打开任意文件夹，文件树展示其中的文件夹与 `.md / .markdown / .txt` 笔记（自动忽略 `.git`、`node_modules` 等隐藏目录）
+- **文件管理**：新建笔记 / 文件夹、重命名、删除（移入系统回收站）、在资源管理器中显示
+- **多标签页**：同时打开多篇笔记，未保存 / 外部修改状态圆点提示，标签右键菜单
+- **快速打开**：`Ctrl+P` 按文件名模糊匹配并打开笔记
+- **文档大纲**：侧边栏按标题层级列出当前笔记大纲，点击跳转
+- **全文搜索**：`Ctrl+Shift+F` 搜索工作区内全部笔记，结果按文件分组、点击定位
+- **外部变更感知**：文件监听实时刷新文件树；正在编辑的文件被外部修改或删除时给出横幅提示，可选择重新加载、保留本地修改或重新创建
+- **自动保存**：停止输入约 1 秒后写入磁盘，保留原编码与换行风格；保存前校验磁盘修改时间，发现冲突由用户决定覆盖或重新加载
+- **会话恢复**：重启后恢复上次的工作区、标签页、激活笔记、侧边栏页签与主题
+
+### 外观
+
+- 浅色 / 深色主题（Typora 风格排版）
+- 正文字号（`Ctrl+=` / `Ctrl+-` / `Ctrl+0`）、正文最大宽度、侧边栏宽度可调
+- 状态栏实时显示字数、字符数、行数与保存状态
+
+## 技术架构
+
+| 层 | 技术 | 职责 |
+|----|------|------|
+| 宿主 `SuiLanNote/` | .NET 10 + WPF 薄宿主 + WebView2 | 无边框窗口、WebView2 初始化、WebMessage JSON-RPC、`files.local` 本地图片服务 |
+| 服务层 `SuiLanNote.Core/` | .NET 10 类库 | 工作区登记、文件树与文件操作、文档读写（编码 / 换行 / 冲突检测）、全文搜索、设置与会话持久化 |
+| 界面 `webui/` | Vue 3 + Vite + TypeScript + Pinia | 所见即所得编辑器（Milkdown）、源码编辑器（CodeMirror 6）、文件树、标签页、搜索、大纲等 |
+| 测试 `SuiLanNote.Tests/` | xunit | 路径安全、编码、文档冲突、搜索、设置等纯逻辑测试 |
+
+宿主把 `webui/dist` 作为嵌入资源打进 exe，运行时解压到本地缓存并由 WebView2 虚拟主机加载；界面与服务层通过进程内 JSON-RPC 通信，无本地 HTTP 端口。
+
+数据目录：`文档\FNSoftware\SuiLanNote`（`settings.json` / `workspaces.json` / `session.json` / `window.json`），可用环境变量 `SUILANNOTE_DATA_DIR` 覆盖。
+
+## 开发
+
+需要 .NET 10 SDK、Node.js 20+（推荐 24）。
+
+```bash
+make webui        # 构建 Vue 单页（webui/dist）
+make build        # 构建前端与整个解决方案（Release）
+make run          # 构建前端并以 Debug 启动宿主
+make test         # 运行 xunit 单元测试
+make verify       # 校验 VERSION / csproj / CHANGELOG 一致
+make publish      # 单文件发布（框架依赖）
+make package      # 便携 zip + NSIS 安装程序 -> publish/release/
+make release      # verify 后打 v<VER> 标签并推送，触发 GitHub Actions 发布
+```
+
+调试环境变量：`SUILANNOTE_DATA_DIR`（数据目录）、`SUILANNOTE_WEBUI_URL`（指向 Vite dev server 加载界面）、`SUILANNOTE_WEBUI_DEVTOOLS=1`（打开 DevTools）。
+
+浏览器预览：在 `webui/` 执行 `npm run dev` 可在普通浏览器中查看界面（使用内置 Mock 后端）。
+
+## 许可
+
+[Apache-2.0](LICENSE)

@@ -235,9 +235,16 @@ public partial class WebShellWindow : Window
             _bridge = new WebShellBridge(core, this);
             _bridge.Attach();
 
-            core.SetVirtualHostNameToFolderMapping(AppHost, WebUiAssets.Root, CoreWebView2HostResourceAccessKind.Allow);
-
-            core.Navigate(string.IsNullOrEmpty(DevWebUiUrl) ? $"{AppOrigin}/index.html" : DevWebUiUrl);
+            // 开发模式直接加载 Vite dev server，无需嵌入 webui/dist
+            if (string.IsNullOrEmpty(DevWebUiUrl))
+            {
+                core.SetVirtualHostNameToFolderMapping(AppHost, WebUiAssets.Root, CoreWebView2HostResourceAccessKind.Allow);
+                core.Navigate($"{AppOrigin}/index.html");
+            }
+            else
+            {
+                core.Navigate(DevWebUiUrl);
+            }
         }
         catch (Exception ex)
         {

@@ -43,6 +43,10 @@ CONFIG ?= Release
 ARGS   ?=
 BUMP_ARGS ?=
 
+# Vite dev server used by `make run` (uncommon port, mirrors webui/vite.config.ts server.port)
+VITE_PORT ?= 47321
+DEV_URL   := http://localhost:$(VITE_PORT)
+
 # ============================================================
 .DEFAULT_GOAL := help
 
@@ -54,7 +58,7 @@ help:
 	@echo ""
 	@echo "  make webui        Build the Vue single-page shell (webui/dist)"
 	@echo "  make build        Build webui then the solution ($(CONFIG))"
-	@echo "  make run          Build and run the WPF host (Debug)"
+	@echo "  make run          Start Vite dev server (npm run dev) and run the WPF host (Debug, dev mode)"
 	@echo "  make server       Run the sync server (SigNote.Server, default http://localhost:5180)"
 	@echo "  make test         Run the xunit suite (SigNote.Tests)"
 	@echo "  make publish      Single-file publish -> $(PUBLISH_DIR)/"
@@ -78,8 +82,23 @@ webui:
 build: webui
 	@dotnet build SigNote.slnx -c $(CONFIG) --nologo
 
-run: webui
-	@dotnet run --project $(CSPROJ) -c Debug -- $(ARGS)
+# Fast dev loop: Vite dev server (HMR) + Debug WPF host pointed at it.
+# No webui build / embedded assets needed; the host shows dev mode markers.
+run:
+	@cd webui && { [ -d node_modules ] || npm install --no-audit --no-fund; }
+	@( cd webui && exec npm run dev -- --port $(VITE_PORT) --strictPort ) >/dev/null 2>&1 & \
+	VITE_PID=$$!; \
+	trap 'WINPID=$$(cat /proc/$$VITE_PID/winpid 2>/dev/null); \
+	  if [ -n "$$WINPID" ]; then taskkill //F //T //PID $$WINPID >/dev/null 2>&1 || true; \
+	  else kill $$VITE_PID 2>/dev/null || true; fi' EXIT INT TERM; \
+	i=0; \
+	until curl -fs -o /dev/null "$(DEV_URL)/"; do \
+	  i=$$((i + 1)); \
+	  if [ $$i -gt 60 ]; then echo "[error] vite dev server did not start on $(DEV_URL)"; exit 1; fi; \
+	  sleep 0.5; \
+	done; \
+	echo "[dev] vite dev server ready: $(DEV_URL)"; \
+	SIGNOTE_WEBUI_URL="$(DEV_URL)" dotnet run --project $(CSPROJ) -c Debug -p:SkipWebUiBuild=true -- $(ARGS)
 
 server:
 	@dotnet run --project SigNote.Server/SigNote.Server.csproj -c $(CONFIG) -- $(ARGS)

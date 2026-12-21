@@ -18,7 +18,8 @@ export default defineConfig({
     chunkSizeWarningLimit: 8000,
   },
   server: {
-    port: 5175,
+    // 不常用端口，避免与常见开发服务冲突（make run 通过 --port 传入同一个值）
+    port: 47321,
     strictPort: true,
   },
 })

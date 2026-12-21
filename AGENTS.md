@@ -33,7 +33,7 @@
 ## 常用命令
 
 ```bash
-make run         # 日常开发：构建 webui + Debug 启动
+make run         # 日常开发：启动 Vite dev server（npm run dev）+ Debug 启动宿主（开发模式，带 DEV 标记）
 make server      # 启动同步服务端（默认 http://localhost:5180，数据目录 ./server-data）
 make publish-server # 发布 Linux 单文件服务端 -> publish/server/<rid>/SigNote.Server（框架依赖，默认约 1.8 MB；ARGS="-SelfContained" 可内置运行时）
 make test        # 单元测试（Release）

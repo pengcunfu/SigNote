@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SigNote.Server</RootNamespace>
+    <AssemblyName>SigNote.Server</AssemblyName>
+    <Description>SigNote 同步服务端：账号、同步空间与文件版本同步（ASP.NET Core + SQLite）。</Description>
+    <!-- 服务端不提供静态资源，关闭后单文件发布不会残留 staticwebassets 清单 -->
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
+  </ItemGroup>
+
+</Project>

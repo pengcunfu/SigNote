@@ -1,5 +1,5 @@
 # ============================================================
-#  SuiLanNote - build / release entry point
+#  SigNote - build / release entry point
 #  Run `make` (or `make help`) for the target list.
 #
 #  KEEP THIS FILE PURE ASCII. GNU Make on Windows transcodes
@@ -26,8 +26,8 @@ endif
 # ============================================================
 #  CONFIG
 # ============================================================
-APP_ID      := SuiLanNote
-CSPROJ      := SuiLanNote/SuiLanNote.csproj
+APP_ID      := SigNote
+CSPROJ      := SigNote/SigNote.csproj
 RUNTIME     := win-x64
 
 PUBLISH_DIR := publish/$(RUNTIME)
@@ -49,19 +49,19 @@ BUMP_ARGS ?=
 .PHONY: help build run server test publish publish-server package bump-version verify release clean webui
 
 help:
-	@echo "SuiLanNote - available commands"
+	@echo "SigNote - available commands"
 	@echo "$(if $(VER),  current version: $(VER),[warn] VERSION file missing)"
 	@echo ""
 	@echo "  make webui        Build the Vue single-page shell (webui/dist)"
 	@echo "  make build        Build webui then the solution ($(CONFIG))"
 	@echo "  make run          Build and run the WPF host (Debug)"
-	@echo "  make server       Run the sync server (SuiLanNote.Server, default http://localhost:5180)"
-	@echo "  make test         Run the xunit suite (SuiLanNote.Tests)"
+	@echo "  make server       Run the sync server (SigNote.Server, default http://localhost:5180)"
+	@echo "  make test         Run the xunit suite (SigNote.Tests)"
 	@echo "  make publish      Single-file publish -> $(PUBLISH_DIR)/"
 	@echo "  make publish-server Self-contained single-file Linux server -> $(SERVER_DIR)/"
 	@echo "  make package      Portable zip + NSIS installer -> $(RELEASE_DIR)/"
 	@echo "  make bump-version Bump version only (VERSION + csproj; CHANGELOG written separately)"
-	@echo "  make verify       Check VERSION / SuiLanNote.csproj / CHANGELOG agree"
+	@echo "  make verify       Check VERSION / SigNote.csproj / CHANGELOG agree"
 	@echo "  make release      verify, then tag v<VER> and push (starts the CI release)"
 	@echo "  make clean        Remove build output"
 	@echo ""
@@ -76,16 +76,16 @@ webui:
 	@cd webui && { [ -d node_modules ] || npm install --no-audit --no-fund; } && npm run build
 
 build: webui
-	@dotnet build SuiLanNote.slnx -c $(CONFIG) --nologo
+	@dotnet build SigNote.slnx -c $(CONFIG) --nologo
 
 run: webui
 	@dotnet run --project $(CSPROJ) -c Debug -- $(ARGS)
 
 server:
-	@dotnet run --project SuiLanNote.Server/SuiLanNote.Server.csproj -c $(CONFIG) -- $(ARGS)
+	@dotnet run --project SigNote.Server/SigNote.Server.csproj -c $(CONFIG) -- $(ARGS)
 
 test:
-	@dotnet test SuiLanNote.Tests/SuiLanNote.Tests.csproj -c $(CONFIG) --nologo
+	@dotnet test SigNote.Tests/SigNote.Tests.csproj -c $(CONFIG) --nologo
 
 publish: webui
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 $(ARGS)
@@ -93,7 +93,7 @@ publish: webui
 
 publish-server:
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/publish-server.ps1 -Runtime $(SERVER_RID) $(ARGS)
-	@echo "[ok] published -> $(SERVER_DIR)/SuiLanNote.Server"
+	@echo "[ok] published -> $(SERVER_DIR)/SigNote.Server"
 
 package: webui
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 -OutputDir $(RELEASE_DIR) $(ARGS)
@@ -118,8 +118,8 @@ release: verify
 	@echo "[ok] pushed v$(VER) - GitHub Actions is now building the release"
 
 clean:
-	@rm -rf SuiLanNote/bin SuiLanNote/obj SuiLanNote.Core/bin SuiLanNote.Core/obj \
-		SuiLanNote.Server/bin SuiLanNote.Server/obj SuiLanNote.Tests/bin SuiLanNote.Tests/obj \
+	@rm -rf SigNote/bin SigNote/obj SigNote.Core/bin SigNote.Core/obj \
+		SigNote.Server/bin SigNote.Server/obj SigNote.Tests/bin SigNote.Tests/obj \
 		bin obj "$(PUBLISH_DIR)" server-data \
-		SuiLanNote-*.zip webui/dist
+		SigNote-*.zip webui/dist
 	@echo "[ok] cleaned build output"

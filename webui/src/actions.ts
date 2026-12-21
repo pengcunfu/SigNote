@@ -121,9 +121,9 @@ export function showAbout(): void {
   const app = useAppStore()
   const info = app.info
   void useUiStore().alert({
-    title: '关于燧岚笔记',
+    title: '关于 SigNote',
     message: [
-      `燧岚笔记（SuiLanNote）v${info?.version ?? '0.1.0'}`,
+      `SigNote v${info?.version ?? '0.1.0'}`,
       '所见即所得的 Markdown 笔记软件，参考 Typora 的写作体验。',
       '',
       `数据目录：${info?.dataDir ?? ''}`,

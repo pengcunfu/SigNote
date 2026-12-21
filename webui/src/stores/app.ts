@@ -28,7 +28,7 @@ export const useAppStore = defineStore('app', () => {
     root.classList.toggle('dark', settings.value.theme === 'dark')
     root.classList.toggle('light', settings.value.theme !== 'dark')
     try {
-      localStorage.setItem('suilannote.theme', settings.value.theme)
+      localStorage.setItem('signote.theme', settings.value.theme)
     } catch {
       // 忽略
     }

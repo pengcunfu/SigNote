@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Generate SuiLanNote app icon (SuiLanNote/Resources/icon.ico) with Pillow.
+"""Generate SigNote app icon (SigNote/Resources/icon.ico) with Pillow.
 
 图形：琥珀色圆角盒体 + 一张带折角的白色纸页 + 深色文字线条，呼应「燧岚」的暖色火种意象。
 """
@@ -9,7 +9,7 @@ from io import BytesIO
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'SuiLanNote', 'Resources', 'icon.ico')
+OUT = os.path.join(ROOT, 'SigNote', 'Resources', 'icon.ico')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 AMBER = (0xF5, 0x9E, 0x0B, 255)      # 盒体

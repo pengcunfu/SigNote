@@ -18,7 +18,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$project = Join-Path $root 'SuiLanNote\SuiLanNote.csproj'
+$project = Join-Path $root 'SigNote\SigNote.csproj'
 $versionPath = Join-Path $root 'VERSION'
 
 if (-not (Test-Path $project)) {

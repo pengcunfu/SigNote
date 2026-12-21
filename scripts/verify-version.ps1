@@ -1,11 +1,11 @@
-# Check that VERSION / SuiLanNote.csproj / CHANGELOG.md agree.
+# Check that VERSION / SigNote.csproj / CHANGELOG.md agree.
 # Usage: .\scripts\verify-version.ps1
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 $versionPath = Join-Path $root 'VERSION'
-$csprojPath = Join-Path $root 'SuiLanNote\SuiLanNote.csproj'
+$csprojPath = Join-Path $root 'SigNote\SigNote.csproj'
 $changelogPath = Join-Path $root 'CHANGELOG.md'
 
 $failures = @()
@@ -18,7 +18,7 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
 [xml]$projectXml = [System.IO.File]::ReadAllText($csprojPath, [System.Text.Encoding]::UTF8)
 $csprojVersion = $projectXml.Project.PropertyGroup.Version
 if ($csprojVersion -ne $version) {
-    $failures += "SuiLanNote.csproj Version ($csprojVersion) != VERSION ($version)"
+    $failures += "SigNote.csproj Version ($csprojVersion) != VERSION ($version)"
 }
 
 $changelog = Get-Content $changelogPath -Raw -Encoding UTF8

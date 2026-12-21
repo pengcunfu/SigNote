@@ -15,7 +15,7 @@ webui/dist/
 
 # Logs & temp
 *.log
-suilannote-*.log
+signote-*.log
 
 # IDE
 .vs/
@@ -23,4 +23,4 @@ suilannote-*.log
 *.stackdump
 
 # Release zip
-SuiLanNote-*.zip
+SigNote-*.zip

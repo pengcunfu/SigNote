@@ -56,7 +56,7 @@ const shortcuts = [
     <div v-if="!workspace.workspace" class="welcome-inner">
       <div class="hero">
         <BrandLogo :size="64" />
-        <h1>燧岚笔记</h1>
+        <h1>SigNote</h1>
         <p>所见即所得的 Markdown 笔记，本地文件夹即工作区</p>
       </div>
       <div class="hero-actions">

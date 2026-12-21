@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="SigNote.Core/SigNote.Core.csproj" />
+  <Project Path="SigNote.Server/SigNote.Server.csproj" />
+  <Project Path="SigNote.Tests/SigNote.Tests.csproj" />
+  <Project Path="SigNote/SigNote.csproj" />
+</Solution>

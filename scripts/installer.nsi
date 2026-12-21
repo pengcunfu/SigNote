@@ -1,7 +1,7 @@
-﻿; SuiLanNote installer (NSIS 3, Unicode).
+﻿; SigNote installer (NSIS 3, Unicode).
 ;
-; Per-user install to %LOCALAPPDATA%\Programs\SuiLanNote, no elevation needed.
-; User data stays in Documents\FNSoftware\SuiLanNote and is only removed when the
+; Per-user install to %LOCALAPPDATA%\Programs\SigNote, no elevation needed.
+; User data stays in Documents\FNSoftware\SigNote and is only removed when the
 ; user confirms during uninstall.
 ;
 ; Build with:
@@ -24,7 +24,7 @@ ManifestSupportedOS Win10
     !error "OUTFILE is required"
 !endif
 !ifndef APP_EXE
-    !define APP_EXE "SuiLanNote.exe"
+    !define APP_EXE "SigNote.exe"
 !endif
 !ifndef LICENSE_FILE
     !define LICENSE_FILE "..\LICENSE"
@@ -33,16 +33,16 @@ ManifestSupportedOS Win10
     !define NOTICE_FILE "..\NOTICE"
 !endif
 !ifndef ICON_FILE
-    !define ICON_FILE "..\SuiLanNote\Resources\icon.ico"
+    !define ICON_FILE "..\SigNote\Resources\icon.ico"
 !endif
 
-!define PRODUCT_NAME "燧岚笔记"
+!define PRODUCT_NAME "SigNote"
 !define PRODUCT_PUBLISHER "燧岚"
-!define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SuiLanNote"
+!define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SigNote"
 
 Name "${PRODUCT_NAME} ${APP_VERSION}"
 OutFile "${OUTFILE}"
-InstallDir "$LOCALAPPDATA\Programs\SuiLanNote"
+InstallDir "$LOCALAPPDATA\Programs\SigNote"
 InstallDirRegKey HKCU "${PRODUCT_UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
@@ -150,17 +150,20 @@ Section "主程序" SecMain
 
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 
-    ; 开始菜单同时提供中文名与英文名入口，按任一名称搜索都能命中。
-    ; 清理旧版显示名留下的快捷方式，避免升级后残留。
+    ; 清理旧名 SuiLanNote / 燧岚笔记留下的快捷方式，避免升级后残留。
+    Delete "$DESKTOP\SuiLanNote.lnk"
     Delete "$DESKTOP\燧岚笔记.lnk"
+    Delete "$SMPROGRAMS\SuiLanNote\SuiLanNote.lnk"
+    Delete "$SMPROGRAMS\SuiLanNote\卸载.lnk"
+    RMDir "$SMPROGRAMS\SuiLanNote"
     Delete "$SMPROGRAMS\燧岚笔记\燧岚笔记.lnk"
     Delete "$SMPROGRAMS\燧岚笔记\SuiLanNote.lnk"
     Delete "$SMPROGRAMS\燧岚笔记\卸载.lnk"
     RMDir "$SMPROGRAMS\燧岚笔记"
-    CreateDirectory "$SMPROGRAMS\燧岚笔记"
-    CreateShortCut "$SMPROGRAMS\燧岚笔记\燧岚笔记.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-    CreateShortCut "$SMPROGRAMS\燧岚笔记\SuiLanNote.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-    CreateShortCut "$SMPROGRAMS\燧岚笔记\卸载.lnk" "$INSTDIR\Uninstall.exe"
+
+    CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${PRODUCT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\卸载.lnk" "$INSTDIR\Uninstall.exe"
 
     WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "DisplayName" "${PRODUCT_NAME}"
     WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${APP_VERSION}"
@@ -175,7 +178,7 @@ SectionEnd
 
 Section /o "创建桌面快捷方式" SecDesktop
     SetShellVarContext current
-    CreateShortCut "$DESKTOP\燧岚笔记.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+    CreateShortCut "$DESKTOP\SigNote.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
@@ -197,13 +200,15 @@ Section "Uninstall"
     Pop $0
     Sleep 300
 
+    Delete "$DESKTOP\SigNote.lnk"
+    Delete "$DESKTOP\SuiLanNote.lnk"
     Delete "$DESKTOP\燧岚笔记.lnk"
-    Delete "$SMPROGRAMS\燧岚笔记\燧岚笔记.lnk"
-    Delete "$SMPROGRAMS\燧岚笔记\SuiLanNote.lnk"
-    Delete "$SMPROGRAMS\燧岚笔记\卸载.lnk"
-    RMDir "$SMPROGRAMS\燧岚笔记"
-
-    Delete "$DESKTOP\燧岚笔记.lnk"
+    Delete "$SMPROGRAMS\SigNote\SigNote.lnk"
+    Delete "$SMPROGRAMS\SigNote\卸载.lnk"
+    RMDir "$SMPROGRAMS\SigNote"
+    Delete "$SMPROGRAMS\SuiLanNote\SuiLanNote.lnk"
+    Delete "$SMPROGRAMS\SuiLanNote\卸载.lnk"
+    RMDir "$SMPROGRAMS\SuiLanNote"
     Delete "$SMPROGRAMS\燧岚笔记\燧岚笔记.lnk"
     Delete "$SMPROGRAMS\燧岚笔记\SuiLanNote.lnk"
     Delete "$SMPROGRAMS\燧岚笔记\卸载.lnk"
@@ -218,7 +223,8 @@ Section "Uninstall"
     DeleteRegKey HKCU "${PRODUCT_UNINST_KEY}"
 
     MessageBox MB_YESNO|MB_ICONQUESTION \
-        "是否同时删除用户配置与数据？$\r$\n$\r$\n包括 文档\FNSoftware\SuiLanNote（工作空间列表、会话与缓存）。$\r$\n选择「否」将保留这些数据，重新安装后可继续使用。" \
+        "是否同时删除用户配置与数据？$\r$\n$\r$\n包括 文档\FNSoftware\SigNote（工作空间列表、会话与缓存）。$\r$\n选择「否」将保留这些数据，重新安装后可继续使用。" \
         /SD IDNO IDNO +2
+    RMDir /r "$DOCUMENTS\FNSoftware\SigNote"
     RMDir /r "$DOCUMENTS\FNSoftware\SuiLanNote"
 SectionEnd

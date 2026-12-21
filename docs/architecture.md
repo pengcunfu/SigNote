@@ -3,18 +3,18 @@
 ## 总览
 
 ```
-┌──────────────────────────── SuiLanNote.exe (WPF 薄宿主) ────────────────────────────┐
+┌────────────────────────────── SigNote.exe (WPF 薄宿主) ──────────────────────────────┐
 │  WebShellWindow（无边框窗口）                                                        │
-│   ├─ WebView2 ──► https://suilannote.local/index.html（webui/dist 嵌入资源解压目录）  │
-│   ├─ WebShellBridge：WebMessage JSON-RPC  { id, method, params } ↔ { id, result }   │
-│   ├─ WebResourceServer：https://files.local/get?workspaceId=&path=（本地图片）        │
-│   └─ CoreServices（SuiLanNote.Core 进程内服务）                                       │
+│   ├─ WebView2 ──► https://signote.local/index.html（webui/dist 嵌入资源解压目录）    │
+│   ├─ WebShellBridge：WebMessage JSON-RPC  { id, method, params } ↔ { id, result }    │
+│   ├─ WebResourceServer：https://files.local/get?workspaceId=&path=（本地图片）       │
+│   └─ CoreServices（SigNote.Core 进程内服务）                                         │
 │        Workspaces / Documents / Search / FileWatcher / Settings / Session            │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 - 宿主不包含业务逻辑，只负责窗口、WebView2、原生对话框（选文件夹 / 选文件）、文件监听事件转发。
-- 服务层全部为纯 .NET 类，可直接单元测试（`SuiLanNote.Tests`）。
+- 服务层全部为纯 .NET 类，可直接单元测试（`SigNote.Tests`）。
 - 界面是单页 Vue 应用，通过 `src/bridge/rpc.ts` 调用宿主方法，通过 `rpc.on(...)` 接收事件。
 
 ## RPC 方法
@@ -75,10 +75,10 @@
 ## 同步
 
 ```
-SuiLanNote.Core/Sync（SyncService / SyncClient / SyncScanner / SyncConfigStore）
+SigNote.Core/Sync（SyncService / SyncClient / SyncScanner / SyncConfigStore）
         │  HTTP JSON + Bearer 令牌
         ▼
-SuiLanNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储）
+SigNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储）
 ```
 
 - **数据模型**：`users`（PBKDF2-SHA256 密码哈希）、`tokens`（只存令牌 SHA-256，带过期时间）、`spaces`（每个用户多个同步空间，`rev` 为空间版本号）、`files`（`space_id + path` 主键，记录 `hash / size / mtime_ms / rev / deleted` 墓碑）。文件内容按 SHA-256 存放在 `blobs/<前两位>/<hash>`。
@@ -92,7 +92,7 @@ SuiLanNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存�
 
 ## 数据目录
 
-`文档\FNSoftware\SuiLanNote`（可用 `SUILANNOTE_DATA_DIR` 覆盖）：
+`文档\FNSoftware\SigNote`（可用 `SIGNOTE_DATA_DIR` 覆盖）：
 
 - `settings.json`：主题、字号、行宽、侧边栏宽度、自动保存、默认模式
 - `workspaces.json`：当前工作区与最近打开的文件夹（最多 12 个）

@@ -147,7 +147,7 @@ const menus = computed<MenuDef[]>(() => [
     label: '帮助',
     items: [
       { label: '快捷键一览', action: () => showShortcuts() },
-      { label: '关于燧岚笔记', action: () => showAbout() },
+      { label: '关于 SigNote', action: () => showAbout() },
     ],
   },
 ])
@@ -202,7 +202,7 @@ function close(): void {
   <header class="titlebar" @mousedown="onMouseDown" @dblclick="onDoubleClick">
     <div class="brand">
       <BrandLogo :size="20" />
-      <span class="app-name">燧岚笔记</span>
+      <span class="app-name">SigNote</span>
       <span v-if="app.info?.devMode" class="dev-badge" title="开发模式（Debug 构建），与正式版区分">DEV</span>
     </div>
     <nav class="menubar titlebar-interactive">

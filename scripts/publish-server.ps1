@@ -1,8 +1,8 @@
-# Single-file publish for SuiLanNote.Server (Linux).
+# Single-file publish for SigNote.Server (Linux).
 # Default is framework-dependent: one small executable, the target machine needs
 # the ASP.NET Core Runtime 10.0.x installed (https://dotnet.microsoft.com/download/dotnet/10.0).
 # Pass -SelfContained to bundle the runtime (~50 MB, no .NET install needed).
-# Output: publish/server/<Runtime>/SuiLanNote.Server
+# Output: publish/server/<Runtime>/SigNote.Server
 # Usage: .\scripts\publish-server.ps1
 #        .\scripts\publish-server.ps1 -Runtime linux-arm64
 #        .\scripts\publish-server.ps1 -Runtime linux-x64 -OutputDir D:\out\server
@@ -23,7 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$project = Join-Path $root 'SuiLanNote.Server\SuiLanNote.Server.csproj'
+$project = Join-Path $root 'SigNote.Server\SigNote.Server.csproj'
 $versionPath = Join-Path $root 'VERSION'
 
 if (-not (Test-Path $project)) {
@@ -87,7 +87,7 @@ if ($LASTEXITCODE -ne 0) {
 Get-ChildItem -Path $OutputDir -Include '*.pdb', '*.xml' -Recurse |
     Remove-Item -Force -ErrorAction SilentlyContinue
 
-$binary = Join-Path $OutputDir 'SuiLanNote.Server'
+$binary = Join-Path $OutputDir 'SigNote.Server'
 if (-not (Test-Path $binary)) {
     Write-Error "Publish output missing: $binary"
     exit 1

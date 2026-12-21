@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="SuiLanNote.Core/SuiLanNote.Core.csproj" />
-  <Project Path="SuiLanNote.Server/SuiLanNote.Server.csproj" />
-  <Project Path="SuiLanNote.Tests/SuiLanNote.Tests.csproj" />
-  <Project Path="SuiLanNote/SuiLanNote.csproj" />
-</Solution>

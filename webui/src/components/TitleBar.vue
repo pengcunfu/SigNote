@@ -12,9 +12,11 @@ import {
   runEditorCommand,
   showAbout,
   showShortcuts,
+  syncNowWithToast,
   toggleSidebar,
 } from '@/actions'
 import { useAppStore } from '@/stores/app'
+import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -40,11 +42,13 @@ const app = useAppStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
+const sync = useSyncStore()
 const openMenuId = ref<string | null>(null)
 
 const hasWorkspace = computed(() => !!workspace.workspace)
 const hasTab = computed(() => !!tabs.activeTab)
 const isSource = computed(() => tabs.activeTab?.mode === 'source')
+const canSync = computed(() => sync.status.loggedIn && sync.status.bound)
 
 const menus = computed<MenuDef[]>(() => [
   {
@@ -61,6 +65,13 @@ const menus = computed<MenuDef[]>(() => [
       { separator: true },
       { label: '关闭标签', shortcut: 'Ctrl+W', disabled: !hasTab.value, action: () => void tabs.closeActive() },
       { label: '关闭文件夹', disabled: !hasWorkspace.value, action: () => void workspace.closeWorkspace() },
+      { separator: true },
+      {
+        label: sync.status.syncing ? '正在同步…' : '立即同步',
+        disabled: !canSync.value || sync.status.syncing,
+        action: () => void syncNowWithToast(),
+      },
+      { label: '同步设置…', action: () => (ui.settingsVisible = true) },
       { separator: true },
       { label: '设置…', shortcut: 'Ctrl+,', action: () => (ui.settingsVisible = true) },
       { label: '退出', action: () => void rpc.invoke('window.close') },

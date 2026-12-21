@@ -1,6 +1,7 @@
 import { rpc } from './bridge/rpc'
 import { getActiveController, type EditorCommand } from './editor/controller'
 import { useAppStore } from './stores/app'
+import { useSyncStore } from './stores/sync'
 import { useTabsStore } from './stores/tabs'
 import { useUiStore } from './stores/ui'
 import { useWorkspaceStore } from './stores/workspace'
@@ -129,4 +130,30 @@ export function showAbout(): void {
     ].join('\n'),
     confirmText: '关闭',
   })
+}
+
+/** 立即同步当前工作区并弹出结果提示；下载或删除了本地文件时刷新文件树。 */
+export async function syncNowWithToast(): Promise<void> {
+  const sync = useSyncStore()
+  const ui = useUiStore()
+  const workspace = useWorkspaceStore()
+  if (!sync.status.loggedIn || !sync.status.bound) {
+    ui.settingsVisible = true
+    return
+  }
+  try {
+    const summary = await sync.syncNow()
+    const parts: string[] = []
+    if (summary.uploaded) parts.push(`上传 ${summary.uploaded}`)
+    if (summary.downloaded) parts.push(`下载 ${summary.downloaded}`)
+    if (summary.deletedLocal) parts.push(`本地删除 ${summary.deletedLocal}`)
+    if (summary.deletedRemote) parts.push(`远端删除 ${summary.deletedRemote}`)
+    if (summary.conflicts) parts.push(`冲突 ${summary.conflicts}`)
+    ui.toast(parts.length ? `同步完成：${parts.join('，')}` : '同步完成，已是最新', 'success', 2600)
+    if (summary.downloaded || summary.deletedLocal || summary.conflicts) {
+      await workspace.refreshAll()
+    }
+  } catch (error) {
+    ui.toast(`同步失败：${error instanceof Error ? error.message : String(error)}`, 'error', 3200)
+  }
 }

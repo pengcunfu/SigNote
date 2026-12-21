@@ -28,9 +28,10 @@
 | document | `document.read` / `save` / `stat` / `pickFile` | 文档读写与冲突检测 |
 | settings | `settings.get` / `settings.update` | 用户设置（`settings.json`） |
 | session | `session.load` / `session.save` | 上次会话（`session.json`） |
+| sync | `sync.status` / `login` / `register` / `logout` / `spaces` / `createSpace` / `bind` / `unbind` / `setAutoSync` / `now` | 同步账号、空间绑定与立即同步（`sync.json`） |
 | 其它 | `shell.openExternal` / `log.error` | 打开外部链接、前端错误日志 |
 
-宿主 → 界面事件：`files.changed`（文件监听防抖后的目录与路径列表）、`window.stateChanged`、`window.closeRequested`（关闭前让前端把待保存内容落盘）。
+宿主 → 界面事件：`files.changed`（文件监听防抖后的目录与路径列表）、`sync.status`（同步开始 / 完成 / 失败状态）、`window.stateChanged`、`window.closeRequested`（关闭前让前端把待保存内容落盘）。
 
 ## 文档读写与冲突
 
@@ -71,6 +72,24 @@
 
 `WebResourceServer` 拦截 `https://files.local/*` 请求，仅响应 `/get?workspaceId=&path=`，按工作区根目录做路径越界校验（`WorkspaceFileService.ResolvePath`），支持 Range 与常见图片 / 媒体类型。界面中 Markdown 的图片地址保持原样（相对路径 / 网络地址），只在渲染层替换为 `files.local` 地址。
 
+## 同步
+
+```
+SuiLanNote.Core/Sync（SyncService / SyncClient / SyncScanner / SyncConfigStore）
+        │  HTTP JSON + Bearer 令牌
+        ▼
+SuiLanNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储）
+```
+
+- **数据模型**：`users`（PBKDF2-SHA256 密码哈希）、`tokens`（只存令牌 SHA-256，带过期时间）、`spaces`（每个用户多个同步空间，`rev` 为空间版本号）、`files`（`space_id + path` 主键，记录 `hash / size / mtime_ms / rev / deleted` 墓碑）。文件内容按 SHA-256 存放在 `blobs/<前两位>/<hash>`。
+- **同步协议**：`POST /api/spaces/{id}/sync`，请求 `{ cursor, changes: [{ path, hash, mtimeMs, deleted, contentBase64? }] }`，响应 `{ cursor, files: [游标之后的全部变更（含内容）], conflicts, acceptedUploads, acceptedDeletes }`。
+  - 服务端接受规则：新文件直接写入；服务端该文件的 `rev <= cursor`（客户端基于最新版本修改）时覆盖；`rev > cursor` 且内容不同视为并发修改，保留服务端版本并把服务端内容放进 `conflicts` 返回。
+  - 删除：`rev <= cursor` 时写入墓碑并推进版本；服务端已有更新时忽略删除，客户端会在拉取阶段拿回服务端版本。服务端已删除但客户端仍上传该文件时以客户端为准恢复。
+  - 客户端冲突处理：本地版本另存为同目录 `原名 (冲突副本 yyyyMMdd-HHmmss).md`，原路径写入服务端版本；随后再跑一轮把冲突副本上传，确保两台设备都能看到两份内容。
+- **本地状态**：`sync.json` 保存服务器地址、账号、令牌、自动同步开关，以及每个工作区（`WorkspaceService` 的稳定 Id）对应的 `spaceId / cursor / files` 清单（相对路径 → SHA-256）。
+- **扫描范围**：工作区内所有文件，跳过 `WorkspaceFileService.IsHiddenName` 命中的隐藏 / 忽略目录与文件、符号链接、临时文件及超过 8 MB 的文件。
+- **自动同步**：`WebShellBridge` 在 `document.save` 成功以及 `files.create / rename / delete` 之后调用 `SyncService.ScheduleSync`（2.5 秒防抖）；打开工作区时也会触发。状态通过 `sync.status` 事件推送给界面。
+
 ## 数据目录
 
 `文档\FNSoftware\SuiLanNote`（可用 `SUILANNOTE_DATA_DIR` 覆盖）：
@@ -79,4 +98,5 @@
 - `workspaces.json`：当前工作区与最近打开的文件夹（最多 12 个）
 - `session.json`：上次工作区、打开的标签、激活文件、侧边栏页签、编辑模式
 - `window.json`：主窗口位置与尺寸
+- `sync.json`：同步账号、令牌与各工作区的同步游标 / 文件清单
 - `AppData\logs\`：宿主与桥接日志

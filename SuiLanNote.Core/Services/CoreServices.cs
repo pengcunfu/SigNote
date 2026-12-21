@@ -3,6 +3,7 @@ using SuiLanNote.Core.Files.Services;
 using SuiLanNote.Core.Search.Services;
 using SuiLanNote.Core.Session.Services;
 using SuiLanNote.Core.Settings.Services;
+using SuiLanNote.Core.Sync.Services;
 using SuiLanNote.Core.Workspaces.Services;
 
 namespace SuiLanNote.Core.Services;
@@ -17,6 +18,7 @@ public static class CoreServices
     public static SettingsService Settings { get; private set; } = null!;
     public static SessionStore Session { get; private set; } = null!;
     public static WindowStateStore WindowStates { get; private set; } = null!;
+    public static SyncService Sync { get; private set; } = null!;
 
     public static void Initialize()
     {
@@ -28,10 +30,12 @@ public static class CoreServices
         Settings = new SettingsService();
         Session = new SessionStore();
         WindowStates = new WindowStateStore();
+        Sync = new SyncService();
     }
 
     public static void Shutdown()
     {
         try { Watchers?.Dispose(); } catch { }
+        try { Sync?.Dispose(); } catch { }
     }
 }

@@ -13,6 +13,7 @@ import {
   toggleSidebar,
 } from '@/actions'
 import { useAppStore } from '@/stores/app'
+import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -32,6 +33,7 @@ const app = useAppStore()
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
 const tabs = useTabsStore()
+const sync = useSyncStore()
 
 const booted = ref(false)
 let sessionTimer = 0
@@ -39,6 +41,7 @@ let disposed = false
 
 async function bootstrap(): Promise<void> {
   await app.init()
+  sync.init()
 
   rpc.on('window.closeRequested', () => {
     void requestCloseWindow()
@@ -122,6 +125,13 @@ watch(
     tabs.activeTab?.mode ?? '',
   ],
   () => scheduleSessionSave(),
+)
+
+watch(
+  () => workspace.workspace?.id ?? '',
+  () => {
+    void sync.refresh()
+  },
 )
 
 function isEditableTarget(target: EventTarget | null): boolean {

@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\SuiLanNote.Core\SuiLanNote.Core.csproj" />
+    <ProjectReference Include="..\SuiLanNote.Server\SuiLanNote.Server.csproj" />
   </ItemGroup>
 
 </Project>

@@ -30,6 +30,8 @@ public static class AppPaths
 
     public static string WindowStateFile => Path.Combine(UserDataDirectory, "window.json");
 
+    public static string SyncFile => Path.Combine(UserDataDirectory, "sync.json");
+
     public static string LogDirectory => Path.Combine(LocalDataDirectory, "logs");
 
     public static void EnsureDirectories()

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { syncNowWithToast } from '@/actions'
 import { useAppStore } from '@/stores/app'
+import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -9,8 +11,33 @@ const app = useAppStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
+const sync = useSyncStore()
 
 const tab = computed(() => tabs.activeTab)
+
+const syncLabel = computed(() => {
+  if (sync.status.syncing) return '同步中…'
+  if (!sync.status.loggedIn || !sync.status.bound) return '同步'
+  if (sync.status.lastError) return '同步失败'
+  return '已同步'
+})
+
+const syncTitle = computed(() => {
+  if (!sync.status.loggedIn) return '点击设置同步账号'
+  if (!sync.status.bound) return '当前文件夹尚未绑定同步空间，点击设置'
+  if (sync.status.lastError) return `上次同步失败：${sync.status.lastError}`
+  if (sync.status.syncing) return '正在同步…'
+  const time = sync.status.lastSyncAt ? new Date(sync.status.lastSyncAt).toLocaleString() : ''
+  return `同步空间：${sync.status.spaceName || sync.status.spaceId}${time ? `（上次同步 ${time}）` : ''}，点击立即同步`
+})
+
+function handleSyncClick(): void {
+  if (!sync.status.loggedIn || !sync.status.bound) {
+    ui.settingsVisible = true
+    return
+  }
+  void syncNowWithToast()
+}
 
 const saveState = computed<{ text: string; kind: 'clean' | 'dirty' | 'saving' | 'error' }>(() => {
   const current = tab.value
@@ -62,6 +89,19 @@ function toggleMode(): void {
       <span v-if="workspace.workspace" class="status-workspace ellipsis" :title="workspace.workspace.path">
         {{ workspace.workspace.name }}
       </span>
+      <button
+        v-if="workspace.workspace"
+        class="status-btn sync-btn"
+        :class="{ active: sync.status.syncing, error: !!sync.status.lastError }"
+        :title="syncTitle"
+        @click="handleSyncClick"
+      >
+        <svg width="13" height="13" viewBox="0 0 16 16">
+          <path d="M13.5 8a5.5 5.5 0 0 1-9.6 3.7M2.5 8a5.5 5.5 0 0 1 9.6-3.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+          <path d="M12.4 1.8v2.8H9.6M3.6 14.2v-2.8h2.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span>{{ syncLabel }}</span>
+      </button>
     </div>
     <div class="status-right">
       <template v-if="tab">
@@ -158,6 +198,12 @@ function toggleMode(): void {
   color: var(--warning-text);
 }
 .save-state.error {
+  color: var(--danger);
+}
+.sync-btn {
+  margin-left: 4px;
+}
+.sync-btn.error {
   color: var(--danger);
 }
 </style>

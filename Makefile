@@ -32,6 +32,8 @@ RUNTIME     := win-x64
 
 PUBLISH_DIR := publish/$(RUNTIME)
 RELEASE_DIR := publish/release
+SERVER_RID  ?= linux-x64
+SERVER_DIR  := publish/server/$(SERVER_RID)
 
 VER := $(strip $(file <VERSION))
 
@@ -44,7 +46,7 @@ BUMP_ARGS ?=
 # ============================================================
 .DEFAULT_GOAL := help
 
-.PHONY: help build run test publish package bump-version verify release clean webui
+.PHONY: help build run server test publish publish-server package bump-version verify release clean webui
 
 help:
 	@echo "SuiLanNote - available commands"
@@ -53,8 +55,10 @@ help:
 	@echo "  make webui        Build the Vue single-page shell (webui/dist)"
 	@echo "  make build        Build webui then the solution ($(CONFIG))"
 	@echo "  make run          Build and run the WPF host (Debug)"
+	@echo "  make server       Run the sync server (SuiLanNote.Server, default http://localhost:5180)"
 	@echo "  make test         Run the xunit suite (SuiLanNote.Tests)"
 	@echo "  make publish      Single-file publish -> $(PUBLISH_DIR)/"
+	@echo "  make publish-server Self-contained single-file Linux server -> $(SERVER_DIR)/"
 	@echo "  make package      Portable zip + NSIS installer -> $(RELEASE_DIR)/"
 	@echo "  make bump-version Bump version only (VERSION + csproj; CHANGELOG written separately)"
 	@echo "  make verify       Check VERSION / SuiLanNote.csproj / CHANGELOG agree"
@@ -63,6 +67,8 @@ help:
 	@echo ""
 	@echo "  setup directory: $(RELEASE_DIR)"
 	@echo "  make run ARGS=\"D:\\notes\\a.md\"   open a note at startup"
+	@echo "  make server ARGS=\"--data D:\\sync-data\"   choose the server data directory"
+	@echo "  make publish-server SERVER_RID=linux-arm64   choose the Linux server architecture"
 	@echo "  make bump-version BUMP_ARGS=\"-Part minor\"   choose version bump (default: patch)"
 	@echo "  CONFIG overrides the build configuration (default: Release)"
 
@@ -75,12 +81,19 @@ build: webui
 run: webui
 	@dotnet run --project $(CSPROJ) -c Debug -- $(ARGS)
 
+server:
+	@dotnet run --project SuiLanNote.Server/SuiLanNote.Server.csproj -c $(CONFIG) -- $(ARGS)
+
 test:
 	@dotnet test SuiLanNote.Tests/SuiLanNote.Tests.csproj -c $(CONFIG) --nologo
 
 publish: webui
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1 $(ARGS)
 	@echo "[ok] published -> $(PUBLISH_DIR)"
+
+publish-server:
+	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/publish-server.ps1 -Runtime $(SERVER_RID) $(ARGS)
+	@echo "[ok] published -> $(SERVER_DIR)/SuiLanNote.Server"
 
 package: webui
 	@$(PS) -NoProfile -ExecutionPolicy Bypass -File scripts/package-release.ps1 -OutputDir $(RELEASE_DIR) $(ARGS)
@@ -106,6 +119,7 @@ release: verify
 
 clean:
 	@rm -rf SuiLanNote/bin SuiLanNote/obj SuiLanNote.Core/bin SuiLanNote.Core/obj \
-		SuiLanNote.Tests/bin SuiLanNote.Tests/obj bin obj "$(PUBLISH_DIR)" \
+		SuiLanNote.Server/bin SuiLanNote.Server/obj SuiLanNote.Tests/bin SuiLanNote.Tests/obj \
+		bin obj "$(PUBLISH_DIR)" server-data \
 		SuiLanNote-*.zip webui/dist
 	@echo "[ok] cleaned build output"

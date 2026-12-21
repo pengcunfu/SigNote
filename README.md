@@ -32,6 +32,14 @@
 - **自动保存**：停止输入约 1 秒后写入磁盘，保留原编码与换行风格；保存前校验磁盘修改时间，发现冲突由用户决定覆盖或重新加载
 - **会话恢复**：重启后恢复上次的工作区、标签页、激活笔记、侧边栏页签与主题
 
+### 同步（可选，自托管服务端）
+
+- **自带服务端**：`SuiLanNote.Server/` 使用 ASP.NET Core + SQLite 开发，账号注册 / 登录（PBKDF2 密码哈希、Bearer 令牌），文件内容按 SHA-256 去重存储
+- **空间绑定**：每个本地文件夹可绑定一个同步空间，多台设备绑定同一空间即可互相同步工作区内的笔记与附件（忽略隐藏 / 忽略目录与超过 8 MB 的文件）
+- **增量同步**：客户端按文件哈希对比，只上传变化的文件；服务端按空间版本号记录变更，客户端凭游标拉取新增 / 修改 / 删除
+- **冲突保护**：同一文件在多台设备都被修改时，保留服务端版本，本地版本另存为「文件名 (冲突副本 时间).md」并在下一轮同步上传，不丢数据
+- **自动 / 手动同步**：保存文档、新建 / 重命名 / 删除文件后自动同步（可在设置中关闭）；状态栏显示同步状态，点击即可立即同步
+
 ### 外观
 
 - 浅色 / 深色主题（Typora 风格排版）
@@ -45,11 +53,53 @@
 | 宿主 `SuiLanNote/` | .NET 10 + WPF 薄宿主 + WebView2 | 无边框窗口、WebView2 初始化、WebMessage JSON-RPC、`files.local` 本地图片服务 |
 | 服务层 `SuiLanNote.Core/` | .NET 10 类库 | 工作区登记、文件树与文件操作、文档读写（编码 / 换行 / 冲突检测）、全文搜索、设置与会话持久化 |
 | 界面 `webui/` | Vue 3 + Vite + TypeScript + Pinia | 所见即所得编辑器（Milkdown）、源码编辑器（CodeMirror 6）、文件树、标签页、搜索、大纲等 |
-| 测试 `SuiLanNote.Tests/` | xunit | 路径安全、编码、文档冲突、搜索、设置等纯逻辑测试 |
+| 同步服务端 `SuiLanNote.Server/` | ASP.NET Core + SQLite（`Microsoft.Data.Sqlite`） | 账号与令牌、同步空间、文件版本与冲突检测、按 SHA-256 存储文件内容 |
+| 测试 `SuiLanNote.Tests/` | xunit | 路径安全、编码、文档冲突、搜索、设置、同步协议与服务端等纯逻辑测试 |
 
 宿主把 `webui/dist` 作为嵌入资源打进 exe，运行时解压到本地缓存并由 WebView2 虚拟主机加载；界面与服务层通过进程内 JSON-RPC 通信，无本地 HTTP 端口。
 
-数据目录：`文档\FNSoftware\SuiLanNote`（`settings.json` / `workspaces.json` / `session.json` / `window.json`），可用环境变量 `SUILANNOTE_DATA_DIR` 覆盖。
+数据目录：`文档\FNSoftware\SuiLanNote`（`settings.json` / `workspaces.json` / `session.json` / `window.json` / `sync.json`），可用环境变量 `SUILANNOTE_DATA_DIR` 覆盖。
+
+## 同步服务端
+
+同步功能需要自行部署 `SuiLanNote.Server`（.NET 10 ASP.NET Core，单进程 + SQLite，无其它外部依赖），可发布为 Linux 单文件（约 1.8 MB，依赖服务器已安装的 ASP.NET Core Runtime 10.0）：
+
+```bash
+make publish-server                           # -> publish/server/linux-x64/SuiLanNote.Server（单个可执行文件，约 1.8 MB）
+make publish-server SERVER_RID=linux-arm64    # ARM64 服务器
+make publish-server SERVER_RID=linux-musl-x64 # Alpine 等 musl 发行版
+make publish-server ARGS="-SelfContained"     # 可选：内置运行时（约 50 MB，服务器无需安装 .NET）
+```
+
+服务器前置条件（框架依赖版）：安装 ASP.NET Core Runtime 10.0（包含 .NET 运行时），例如 Debian / Ubuntu：
+
+```bash
+sudo apt install aspnetcore-runtime-10.0
+# 或者用官方脚本：
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --runtime aspnetcore --channel 10.0
+```
+
+部署到 Linux：
+
+```bash
+scp publish/server/linux-x64/SuiLanNote.Server user@server:/opt/suilannote/
+ssh user@server
+chmod +x /opt/suilannote/SuiLanNote.Server
+/opt/suilannote/SuiLanNote.Server --urls http://0.0.0.0:5180 --data /var/lib/suilannote
+```
+
+本地开发时也可直接 `make server`（默认 `http://localhost:5180`，数据目录 `./server-data`）。
+
+服务端配置（环境变量或命令行参数）：
+
+| 配置 | 说明 | 默认值 |
+|------|------|--------|
+| `--urls` / `ASPNETCORE_URLS` / `SUILANNOTE_SERVER_URL` | 监听地址 | `http://localhost:5180` |
+| `--data` / `SUILANNOTE_SERVER_DATA` | 数据目录（`suilannote-server.db` 与 `blobs/`） | `./server-data` |
+| `SUILANNOTE_SERVER_ALLOW_REGISTRATION` | 是否开放注册（`0` / `false` 关闭） | 开启 |
+| `SUILANNOTE_SERVER_TOKEN_DAYS` | 登录令牌有效天数 | `30` |
+
+客户端在「设置 → 同步」中填写服务器地址、用户名与密码，登录 / 注册后创建或选择同步空间并绑定当前文件夹即可。对外部署时建议放在 HTTPS 反向代理之后。
 
 ## 开发
 
@@ -59,6 +109,8 @@
 make webui        # 构建 Vue 单页（webui/dist）
 make build        # 构建前端与整个解决方案（Release）
 make run          # 构建前端并以 Debug 启动宿主
+make server       # 启动同步服务端（SuiLanNote.Server）
+make publish-server # 发布 Linux 单文件服务端 -> publish/server/linux-x64/（约 1.8 MB，需服务器装 ASP.NET Core Runtime 10）
 make test         # 运行 xunit 单元测试
 make verify       # 校验 VERSION / csproj / CHANGELOG 一致
 make publish      # 单文件发布（框架依赖）

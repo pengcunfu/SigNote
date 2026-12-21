@@ -3,6 +3,7 @@ bin/
 obj/
 publish/
 artifacts/
+server-data/
 
 # Frontend
 webui/node_modules/

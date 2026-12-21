@@ -217,6 +217,30 @@ class MockTransport implements Transport {
       }
       case 'session.load':
         return { openFiles: [] }
+      case 'sync.status':
+        return {
+          workspaceId: 'mock',
+          loggedIn: false,
+          serverUrl: '',
+          username: '',
+          autoSync: true,
+          bound: false,
+          spaceId: null,
+          spaceName: null,
+          cursor: 0,
+          lastSyncAt: null,
+          lastError: null,
+          syncing: false,
+          lastSummary: null,
+        }
+      case 'sync.logout':
+        return this.handle('sync.status', params)
+      case 'sync.spaces':
+        return { items: [] }
+      case 'sync.login':
+      case 'sync.register':
+      case 'sync.now':
+        throw new Error('浏览器预览模式不支持同步')
       default:
         return {}
     }

@@ -6,10 +6,12 @@ using System.Text.Json.Serialization;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using SuiLanNote.Core;
+using SuiLanNote.Core.Documents.Models;
 using SuiLanNote.Core.Files.Services;
 using SuiLanNote.Core.Services;
 using SuiLanNote.Core.Session.Services;
 using SuiLanNote.Core.Settings.Services;
+using SuiLanNote.Core.Sync.Models;
 using SuiLanNote.Core.Workspaces.Models;
 
 namespace SuiLanNote.Host.WebShell;
@@ -46,6 +48,7 @@ internal sealed class WebShellBridge : IDisposable
         _uiContext = SynchronizationContext.Current;
 
         CoreServices.Watchers.Changed += OnFilesChanged;
+        CoreServices.Sync.StatusChanged += OnSyncStatusChanged;
         Workspace? current = CoreServices.Workspaces.Current;
         if (current is not null && Directory.Exists(current.Path))
             CoreServices.Watchers.Watch(current.Id, current.Path);
@@ -105,6 +108,18 @@ internal sealed class WebShellBridge : IDisposable
             paths = change.Paths,
             full = change.Full,
         });
+    }
+
+    private void OnSyncStatusChanged(SyncStatus status)
+    {
+        PostEvent("sync.status", status);
+    }
+
+    private static void ScheduleSync()
+    {
+        Workspace? current = CoreServices.Workspaces.Current;
+        if (current is not null && Directory.Exists(current.Path))
+            CoreServices.Sync.ScheduleSync(current.Id, current.Path);
     }
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -244,6 +259,7 @@ internal sealed class WebShellBridge : IDisposable
                 if (previous is not null && previous.Id != workspace.Id)
                     CoreServices.Watchers.Unwatch(previous.Id);
                 CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
+                ScheduleSync();
                 return workspace;
             }
 
@@ -339,6 +355,7 @@ internal sealed class WebShellBridge : IDisposable
                 string name = GetString(parameters, "name") ?? "";
                 string kind = GetString(parameters, "kind") ?? "file";
                 string path = WorkspaceFileService.Create(workspace.Path, parent, name, kind == "dir");
+                ScheduleSync();
                 return new { path };
             }
 
@@ -348,6 +365,7 @@ internal sealed class WebShellBridge : IDisposable
                 string path = GetString(parameters, "path") ?? "";
                 string newName = GetString(parameters, "newName") ?? "";
                 string renamed = WorkspaceFileService.Rename(workspace.Path, path, newName);
+                ScheduleSync();
                 return new { path = renamed };
             }
 
@@ -356,6 +374,7 @@ internal sealed class WebShellBridge : IDisposable
                 Workspace workspace = RequireWorkspace();
                 string path = GetString(parameters, "path") ?? "";
                 WorkspaceFileService.Delete(workspace.Path, path, recycle: true);
+                ScheduleSync();
                 return new { ok = true };
             }
 
@@ -385,7 +404,7 @@ internal sealed class WebShellBridge : IDisposable
             case "document.save":
             {
                 Workspace workspace = RequireWorkspace();
-                return CoreServices.Documents.Save(
+                DocumentSaveResult saved = CoreServices.Documents.Save(
                     workspace.Path,
                     GetString(parameters, "path") ?? "",
                     GetString(parameters, "content") ?? "",
@@ -393,6 +412,9 @@ internal sealed class WebShellBridge : IDisposable
                     GetString(parameters, "eol") ?? "lf",
                     GetString(parameters, "encoding") ?? "utf-8",
                     GetBool(parameters, "force"));
+                if (saved.Ok)
+                    ScheduleSync();
+                return saved;
             }
 
             case "document.stat":
@@ -453,6 +475,67 @@ internal sealed class WebShellBridge : IDisposable
                         CoreServices.Session.Save(state);
                 }
                 return new { ok = true };
+            }
+
+            case "sync.status":
+            {
+                Workspace? current = CoreServices.Workspaces.Current;
+                return CoreServices.Sync.GetStatus(current?.Id);
+            }
+
+            case "sync.login":
+            case "sync.register":
+            {
+                string serverUrl = GetString(parameters, "serverUrl") ?? "";
+                string username = GetString(parameters, "username") ?? "";
+                string password = GetString(parameters, "password") ?? "";
+                return method == "sync.register"
+                    ? await CoreServices.Sync.RegisterAsync(serverUrl, username, password)
+                    : await CoreServices.Sync.LoginAsync(serverUrl, username, password);
+            }
+
+            case "sync.logout":
+                await CoreServices.Sync.LogoutAsync();
+                return CoreServices.Sync.GetStatus(CoreServices.Workspaces.Current?.Id);
+
+            case "sync.spaces":
+                return new { items = await CoreServices.Sync.ListSpacesAsync() };
+
+            case "sync.createSpace":
+                return await CoreServices.Sync.CreateSpaceAsync(GetString(parameters, "name") ?? "");
+
+            case "sync.bind":
+            {
+                Workspace workspace = RequireWorkspace();
+                var space = new SyncSpaceInfo
+                {
+                    Id = GetString(parameters, "spaceId") ?? "",
+                    Name = GetString(parameters, "spaceName") ?? "",
+                };
+                CoreServices.Sync.BindSpace(workspace.Id, space);
+                return CoreServices.Sync.GetStatus(workspace.Id);
+            }
+
+            case "sync.unbind":
+            {
+                Workspace? current = CoreServices.Workspaces.Current;
+                if (current is not null)
+                    CoreServices.Sync.UnbindSpace(current.Id);
+                return CoreServices.Sync.GetStatus(current?.Id);
+            }
+
+            case "sync.setAutoSync":
+            {
+                CoreServices.Sync.SetAutoSync(GetBool(parameters, "enabled"));
+                Workspace? current = CoreServices.Workspaces.Current;
+                return CoreServices.Sync.GetStatus(current?.Id);
+            }
+
+            case "sync.now":
+            {
+                Workspace workspace = RequireWorkspace();
+                SyncSummary summary = await CoreServices.Sync.SyncNowAsync(workspace.Id, workspace.Path);
+                return new { summary, status = CoreServices.Sync.GetStatus(workspace.Id) };
             }
 
             default:
@@ -563,6 +646,7 @@ internal sealed class WebShellBridge : IDisposable
             return;
         _disposed = true;
         try { CoreServices.Watchers.Changed -= OnFilesChanged; } catch { }
+        try { CoreServices.Sync.StatusChanged -= OnSyncStatusChanged; } catch { }
         try { _core.WebMessageReceived -= OnWebMessageReceived; } catch { }
     }
 }

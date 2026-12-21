@@ -1,9 +1,25 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { syncNowWithToast } from '@/actions'
 import { useAppStore } from '@/stores/app'
+import { useSyncStore } from '@/stores/sync'
 import { useUiStore } from '@/stores/ui'
+import { useWorkspaceStore } from '@/stores/workspace'
 
 const app = useAppStore()
 const ui = useUiStore()
+const sync = useSyncStore()
+const workspace = useWorkspaceStore()
+
+const serverUrl = ref('')
+const username = ref('')
+const password = ref('')
+const spaceName = ref('')
+const selectedSpaceId = ref('')
+const authBusy = ref(false)
+const syncBusy = ref(false)
+const message = ref('')
+const messageKind = ref<'error' | 'info'>('error')
 
 function setFontSize(event: Event): void {
   const value = Number((event.target as HTMLInputElement).value)
@@ -14,6 +30,154 @@ function setLineWidth(event: Event): void {
   const value = Number((event.target as HTMLInputElement).value)
   void app.updateSettings({ lineWidth: value })
 }
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function setMessage(text: string, kind: 'error' | 'info'): void {
+  message.value = text
+  messageKind.value = kind
+}
+
+async function loadSpacesSafe(): Promise<void> {
+  try {
+    await sync.loadSpaces()
+    if (sync.status.bound && sync.status.spaceId && sync.spaces.some((s) => s.id === sync.status.spaceId)) {
+      selectedSpaceId.value = sync.status.spaceId
+    } else if (!sync.spaces.some((s) => s.id === selectedSpaceId.value)) {
+      selectedSpaceId.value = sync.spaces[0]?.id ?? ''
+    }
+  } catch (error) {
+    setMessage(`获取同步空间失败：${errorText(error)}`, 'error')
+  }
+}
+
+watch(
+  () => ui.settingsVisible,
+  (open) => {
+    if (!open) return
+    message.value = ''
+    void sync.refresh().then(() => {
+      if (!serverUrl.value) serverUrl.value = sync.status.serverUrl
+      if (!username.value) username.value = sync.status.username
+      if (sync.status.loggedIn) void loadSpacesSafe()
+    })
+  },
+)
+
+watch(
+  () => sync.status.loggedIn,
+  (loggedIn) => {
+    if (!loggedIn) return
+    if (sync.status.serverUrl) serverUrl.value = sync.status.serverUrl
+    if (sync.status.username) username.value = sync.status.username
+    void loadSpacesSafe()
+  },
+)
+
+watch(
+  () => sync.status.bound,
+  (bound) => {
+    if (bound && sync.status.spaceId) selectedSpaceId.value = sync.status.spaceId
+  },
+)
+
+async function submitAuth(register: boolean): Promise<void> {
+  if (authBusy.value) return
+  authBusy.value = true
+  message.value = ''
+  try {
+    await sync.login(serverUrl.value.trim(), username.value.trim(), password.value, register)
+    password.value = ''
+    setMessage(register ? '注册成功，已登录' : '登录成功', 'info')
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  } finally {
+    authBusy.value = false
+  }
+}
+
+async function handleLogout(): Promise<void> {
+  try {
+    await sync.logout()
+    selectedSpaceId.value = ''
+    spaceName.value = ''
+    message.value = ''
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleCreateSpace(): Promise<void> {
+  const name = spaceName.value.trim()
+  if (!name) return
+  message.value = ''
+  try {
+    const space = await sync.createSpace(name)
+    selectedSpaceId.value = space.id
+    spaceName.value = ''
+    setMessage(`已创建同步空间「${space.name}」`, 'info')
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleBind(): Promise<void> {
+  const space = sync.spaces.find((s) => s.id === selectedSpaceId.value)
+  if (!space) return
+  message.value = ''
+  try {
+    await sync.bindSpace(space)
+    await syncNowWithToast()
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleUnbind(): Promise<void> {
+  try {
+    await sync.unbind()
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleAutoSync(event: Event): Promise<void> {
+  try {
+    await sync.setAutoSync((event.target as HTMLInputElement).checked)
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleSyncNow(): Promise<void> {
+  if (syncBusy.value || sync.status.syncing) return
+  syncBusy.value = true
+  message.value = ''
+  try {
+    await syncNowWithToast()
+  } finally {
+    syncBusy.value = false
+  }
+}
+
+const syncStatusText = computed(() => {
+  if (sync.status.syncing) return '正在同步…'
+  if (sync.status.lastError) return `上次同步失败：${sync.status.lastError}`
+  if (sync.status.lastSyncAt) {
+    const summary = sync.status.lastSummary
+    const time = new Date(sync.status.lastSyncAt).toLocaleString()
+    const parts: string[] = []
+    if (summary?.uploaded) parts.push(`上传 ${summary.uploaded}`)
+    if (summary?.downloaded) parts.push(`下载 ${summary.downloaded}`)
+    if (summary?.deletedLocal) parts.push(`本地删除 ${summary.deletedLocal}`)
+    if (summary?.deletedRemote) parts.push(`远端删除 ${summary.deletedRemote}`)
+    if (summary?.conflicts) parts.push(`冲突 ${summary.conflicts}`)
+    return parts.length ? `上次同步：${time}（${parts.join('，')}）` : `上次同步：${time}`
+  }
+  return '尚未同步'
+})
 </script>
 
 <template>
@@ -79,6 +243,84 @@ function setLineWidth(event: Event): void {
             <button :class="{ active: app.settings.defaultMode === 'source' }" @click="app.updateSettings({ defaultMode: 'source' })">源码模式</button>
           </div>
         </div>
+
+        <div class="setting-group-title">同步</div>
+
+        <template v-if="!sync.status.loggedIn">
+          <div class="sync-form">
+            <div class="sync-field">
+              <label for="sync-server">服务器地址</label>
+              <input id="sync-server" v-model="serverUrl" class="sync-input" placeholder="http://localhost:5180" @keydown.enter="submitAuth(false)" />
+            </div>
+            <div class="sync-field">
+              <label for="sync-user">用户名</label>
+              <input id="sync-user" v-model="username" class="sync-input" placeholder="3-32 位字母、数字、下划线、短横线或点" @keydown.enter="submitAuth(false)" />
+            </div>
+            <div class="sync-field">
+              <label for="sync-pass">密码</label>
+              <input id="sync-pass" v-model="password" class="sync-input" type="password" placeholder="至少 6 位" @keydown.enter="submitAuth(false)" />
+            </div>
+            <div class="sync-actions">
+              <button class="btn primary small" :disabled="authBusy" @click="submitAuth(false)">登录</button>
+              <button class="btn small" :disabled="authBusy" @click="submitAuth(true)">注册并登录</button>
+            </div>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="setting-row">
+            <span class="setting-label">账号 <em>{{ sync.status.username }} @ {{ sync.status.serverUrl }}</em></span>
+            <button class="btn small" @click="handleLogout">退出登录</button>
+          </div>
+
+          <template v-if="workspace.workspace">
+            <div class="setting-row">
+              <span class="setting-label">同步空间</span>
+              <div class="sync-inline">
+                <select v-model="selectedSpaceId" class="sync-select" :disabled="sync.loadingSpaces">
+                  <option value="" disabled>选择同步空间</option>
+                  <option v-for="space in sync.spaces" :key="space.id" :value="space.id">
+                    {{ space.name }}（{{ space.fileCount }} 个文件）
+                  </option>
+                </select>
+                <button class="btn small" :disabled="!selectedSpaceId || sync.status.bound" @click="handleBind">绑定</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">新建同步空间</span>
+              <div class="sync-inline">
+                <input v-model="spaceName" class="sync-input compact" placeholder="空间名称" @keydown.enter="handleCreateSpace" />
+                <button class="btn small" :disabled="!spaceName.trim()" @click="handleCreateSpace">创建</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">当前文件夹</span>
+              <span v-if="sync.status.bound" class="sync-state">
+                已绑定「{{ sync.status.spaceName || sync.status.spaceId }}」
+                <button class="link-btn" @click="handleUnbind">解绑</button>
+              </span>
+              <span v-else class="sync-state muted">未绑定</span>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">自动同步 <em>保存后自动上传，打开文件夹时自动拉取</em></span>
+              <label class="switch">
+                <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
+                <span class="switch-track" />
+              </label>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">立即同步</span>
+              <button class="btn small primary" :disabled="!sync.status.bound || sync.status.syncing" @click="handleSyncNow">
+                {{ sync.status.syncing ? '同步中…' : '立即同步' }}
+              </button>
+            </div>
+          </template>
+          <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定同步空间。</div>
+
+          <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
+        </template>
+
+        <div v-if="message" class="sync-message" :class="messageKind">{{ message }}</div>
       </div>
 
       <div class="settings-footer">
@@ -100,7 +342,7 @@ function setLineWidth(event: Event): void {
   z-index: 1450;
 }
 .settings-panel {
-  width: 480px;
+  width: 520px;
   max-width: calc(100vw - 48px);
   max-height: calc(100vh - 80px);
   background: var(--bg-elevated);
@@ -149,11 +391,16 @@ function setLineWidth(event: Event): void {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  min-width: 0;
 }
 .setting-label em {
   font-style: normal;
   font-size: 11.5px;
   color: var(--text-faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
 }
 .slider {
   width: 160px;
@@ -215,6 +462,100 @@ function setLineWidth(event: Event): void {
 }
 .switch input:checked + .switch-track::after {
   transform: translateX(16px);
+}
+.btn.small {
+  padding: 3px 10px;
+  font-size: 12px;
+  flex: none;
+}
+.sync-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 0 4px;
+}
+.sync-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sync-field label {
+  width: 72px;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.sync-input,
+.sync-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.sync-input:focus,
+.sync-select:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.sync-input.compact {
+  width: 130px;
+  flex: none;
+}
+.sync-select {
+  width: 190px;
+  flex: none;
+}
+.sync-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sync-actions {
+  display: flex;
+  gap: 8px;
+  padding-left: 82px;
+}
+.sync-state {
+  font-size: 12.5px;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sync-state.muted {
+  color: var(--text-faint);
+}
+.link-btn {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 0 2px;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.sync-hint,
+.sync-status-line {
+  padding: 8px 0 2px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+.sync-status-line.error {
+  color: var(--danger);
+}
+.sync-message {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.sync-message.error {
+  color: var(--danger);
+}
+.sync-message.info {
+  color: var(--success);
 }
 .settings-footer {
   display: flex;

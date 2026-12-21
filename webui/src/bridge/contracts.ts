@@ -89,10 +89,57 @@ export interface FilesChangedEvent {
   full: boolean
 }
 
+export interface SyncSummary {
+  uploaded: number
+  downloaded: number
+  deletedLocal: number
+  deletedRemote: number
+  conflicts: number
+  conflictFiles: string[]
+  cursor: number
+  syncedAt: string
+}
+
+export interface SyncStatus {
+  workspaceId?: string | null
+  loggedIn: boolean
+  serverUrl: string
+  username: string
+  autoSync: boolean
+  bound: boolean
+  spaceId?: string | null
+  spaceName?: string | null
+  cursor: number
+  lastSyncAt?: string | null
+  lastError?: string | null
+  syncing: boolean
+  lastSummary?: SyncSummary | null
+}
+
+export interface SyncSpaceInfo {
+  id: string
+  name: string
+  rev: number
+  fileCount: number
+  createdAt: string
+}
+
+export interface SyncAuthResult {
+  serverUrl: string
+  username: string
+  spaces: SyncSpaceInfo[]
+}
+
+export interface SyncNowResult {
+  summary: SyncSummary
+  status: SyncStatus
+}
+
 export interface EventMap {
   'window.stateChanged': WindowStateEvent
   'window.closeRequested': Record<string, never>
   'files.changed': FilesChangedEvent
+  'sync.status': SyncStatus
 }
 
 export interface MethodMap {
@@ -140,6 +187,17 @@ export interface MethodMap {
 
   'session.load': { params: undefined; result: SessionState }
   'session.save': { params: { state: SessionState }; result: { ok: boolean } }
+
+  'sync.status': { params: undefined; result: SyncStatus }
+  'sync.login': { params: { serverUrl: string; username: string; password: string }; result: SyncAuthResult }
+  'sync.register': { params: { serverUrl: string; username: string; password: string }; result: SyncAuthResult }
+  'sync.logout': { params: undefined; result: SyncStatus }
+  'sync.spaces': { params: undefined; result: { items: SyncSpaceInfo[] } }
+  'sync.createSpace': { params: { name: string }; result: SyncSpaceInfo }
+  'sync.bind': { params: { spaceId: string; spaceName?: string }; result: SyncStatus }
+  'sync.unbind': { params: undefined; result: SyncStatus }
+  'sync.setAutoSync': { params: { enabled: boolean }; result: SyncStatus }
+  'sync.now': { params: undefined; result: SyncNowResult }
 }
 
 export type Method = keyof MethodMap

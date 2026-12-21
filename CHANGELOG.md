@@ -2,12 +2,14 @@
 
 本文件记录 SigNote 的用户可见变更。格式参考 Keep a Changelog；版本号与根目录 `VERSION`、`SigNote/SigNote.csproj` 保持一致（`make verify` 校验）。每次程序更新都必须在此记录本次实际变更。
 
-## [0.2.0] - 2026-12-20
+## [0.2.0] - 2026-12-21
 
-新增可选的自托管同步功能，支持多设备同步工作区笔记与附件；产品更名为 SigNote。
+新增可选的自托管同步功能，支持多设备同步工作区笔记与附件；产品更名为 SigNote；新增应用内自动更新。
 
 ### 新增
 
+- **应用内自动更新**：启动时静默检查（可在「设置 → 更新」关闭）、「帮助 → 检查更新…」或设置中手动检查；读取 GitHub Releases 的 `latest.json` 清单，下载独立 exe 并做 SHA256 校验，由内嵌更新器备份旧版本后原地替换并重启，新版本启动失败时看门狗自动回滚；更新完成后自动提示版本变化，设置中可手动回滚到上一版本（便携版与安装版均支持）
+- **更新清单与发布产物**：发布流水线新增独立 exe、`.exe.sha256` 与 `latest.json`（`make package` 本地同样生成），客户端通过 `https://github.com/pengcunfu/SigNote/releases/latest/download/latest.json` 获取更新（不调用 GitHub API，避免限流）；可用环境变量 `SIGNOTE_UPDATE_MANIFEST` 覆盖清单地址便于本地联调
 - **同步服务端 `SigNote.Server`**：.NET 10 ASP.NET Core Minimal API + SQLite，支持账号注册 / 登录（PBKDF2-SHA256 密码哈希、Bearer 令牌）、同步空间管理、文件内容按 SHA-256 去重存储；`make publish-server` 可发布为 Linux 单文件（`linux-x64` / `linux-arm64` / `linux-musl-x64`，约 1.8 MB，需服务器安装 ASP.NET Core Runtime 10.0；`ARGS="-SelfContained"` 可改为内置运行时的约 50 MB 版本）
 - **客户端同步**：在「设置 → 同步」中填写服务器地址与账号，登录 / 注册后创建或选择同步空间并绑定当前文件夹；多台设备绑定同一空间即可互相同步
 - **增量同步与删除传播**：按文件哈希只上传变化的文件，服务端按空间版本号记录新增 / 修改 / 删除，客户端凭游标增量拉取

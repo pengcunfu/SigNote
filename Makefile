@@ -63,7 +63,7 @@ help:
 	@echo "  make test         Run the xunit suite (SigNote.Tests)"
 	@echo "  make publish      Single-file publish -> $(PUBLISH_DIR)/"
 	@echo "  make publish-server Self-contained single-file Linux server -> $(SERVER_DIR)/"
-	@echo "  make package      Portable zip + NSIS installer -> $(RELEASE_DIR)/"
+	@echo "  make package      Portable zip + updater exe + latest.json + NSIS installer -> $(RELEASE_DIR)/"
 	@echo "  make bump-version Bump version only (VERSION + csproj; CHANGELOG written separately)"
 	@echo "  make verify       Check VERSION / SigNote.csproj / CHANGELOG agree"
 	@echo "  make release      verify, then tag v<VER> and push (starts the CI release)"

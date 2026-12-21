@@ -46,6 +46,13 @@
 - 正文字号（`Ctrl+=` / `Ctrl+-` / `Ctrl+0`）、正文最大宽度、侧边栏宽度可调
 - 状态栏实时显示字数、字符数、行数与保存状态
 
+### 自动更新
+
+- **检查更新**：正式版启动约 3 秒后静默检查（可在「设置 → 更新」关闭），也可从「帮助 → 检查更新…」或设置中手动检查
+- **安全下载**：更新清单 `latest.json` 托管在 GitHub Releases，下载独立 exe 后校验 SHA256 再安装
+- **原地替换与回滚**：内嵌更新器备份旧 exe 后替换并重启；新版本 30 秒内未就绪或启动失败会自动回滚，设置中也可手动回滚到上一版本
+- **本地联调**：设置环境变量 `SIGNOTE_UPDATE_MANIFEST` 指向本地 `latest.json` 即可测试更新流程
+
 ## 技术架构
 
 | 层 | 技术 | 职责 |
@@ -114,7 +121,7 @@ make publish-server # 发布 Linux 单文件服务端 -> publish/server/linux-x6
 make test         # 运行 xunit 单元测试
 make verify       # 校验 VERSION / csproj / CHANGELOG 一致
 make publish      # 单文件发布（框架依赖）
-make package      # 便携 zip + NSIS 安装程序 -> publish/release/
+make package      # 便携 zip + 独立 exe + latest.json + NSIS 安装程序 -> publish/release/
 make release      # verify 后打 v<VER> 标签并推送，触发 GitHub Actions 发布
 ```
 

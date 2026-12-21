@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { rpc } from '@/bridge/rpc'
 import {
   adjustFontSize,
+  checkForUpdatesInteractive,
   insertImagePrompt,
   insertLinkPrompt,
   openFileDialog,
@@ -146,6 +147,8 @@ const menus = computed<MenuDef[]>(() => [
     id: 'help',
     label: '帮助',
     items: [
+      { label: '检查更新…', action: () => void checkForUpdatesInteractive() },
+      { separator: true },
       { label: '快捷键一览', action: () => showShortcuts() },
       { label: '关于 SigNote', action: () => showAbout() },
     ],

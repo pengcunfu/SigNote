@@ -9,8 +9,7 @@ using SigNote.Core.Files.Services;
 using SigNote.Core.Services;
 using SigNote.Core.Session.Services;
 using SigNote.Host.Infrastructure;
-using SigNote.Host.WebView;
-using WebView2 = Microsoft.Web.WebView2.Wpf.WebView2;
+using SigNote.Host.WebView;using WebView2 = Microsoft.Web.WebView2.Wpf.WebView2;
 
 namespace SigNote.Host.WebShell;
 
@@ -245,6 +244,9 @@ public partial class WebShellWindow : Window
             {
                 core.Navigate(DevWebUiUrl);
             }
+
+            // 界面与 WebView2 初始化成功：写就绪标记，更新器看门狗据此判定新版本启动成功
+            Updater.MarkReady();
         }
         catch (Exception ex)
         {

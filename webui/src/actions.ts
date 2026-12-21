@@ -4,6 +4,7 @@ import { useAppStore } from './stores/app'
 import { useSyncStore } from './stores/sync'
 import { useTabsStore } from './stores/tabs'
 import { useUiStore } from './stores/ui'
+import { useUpdateStore } from './stores/update'
 import { useWorkspaceStore } from './stores/workspace'
 
 /** 菜单与快捷键共用的界面动作。 */
@@ -123,13 +124,86 @@ export function showAbout(): void {
   void useUiStore().alert({
     title: '关于 SigNote',
     message: [
-      `SigNote v${info?.version ?? '0.1.0'}`,
+      `SigNote v${info?.version ?? '0.0.0'}`,
       '所见即所得的 Markdown 笔记软件，参考 Typora 的写作体验。',
       '',
       `数据目录：${info?.dataDir ?? ''}`,
     ].join('\n'),
     confirmText: '关闭',
   })
+}
+
+function updateErrorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** 启动时提示上次更新 / 回滚的结果（由更新器重启参数传入）。 */
+export function showStartupNotice(): void {
+  const app = useAppStore()
+  const info = app.info
+  const ui = useUiStore()
+  if (!info) return
+  if (info.rolledBackFrom) {
+    ui.toast(
+      `更新到 v${info.rolledBackFrom} 失败，已回滚到 v${info.rolledBackTo ?? info.version}`,
+      'error',
+      5000,
+    )
+  } else if (info.manualRollback) {
+    ui.toast(`已回滚到上一版本 v${info.version}`, 'info', 4000)
+  } else if (info.updatedTo) {
+    ui.toast(`已更新到 v${info.updatedTo}`, 'success', 4000)
+  }
+}
+
+async function promptAndInstall(version: string | null | undefined): Promise<void> {
+  const update = useUpdateStore()
+  const ui = useUiStore()
+  try {
+    await update.install(version ?? undefined)
+  } catch (error) {
+    await ui.alert({ title: '安装更新失败', message: updateErrorText(error), confirmText: '知道了' })
+  }
+}
+
+/** 帮助菜单 / 设置里的「检查更新」：交互式检查，有更新则确认后安装。 */
+export async function checkForUpdatesInteractive(): Promise<void> {
+  const update = useUpdateStore()
+  const ui = useUiStore()
+  try {
+    const result = await update.check()
+    if (!result) return
+    if (!result.available || !result.version) {
+      ui.toast(`当前已是最新版本 v${result.currentVersion}`, 'success', 2600)
+      return
+    }
+    const ok = await ui.confirm({
+      title: '发现新版本',
+      message: `当前版本 v${result.currentVersion}，最新版本 v${result.version}。\n是否立即下载并安装？更新完成后应用会自动重启。`,
+      confirmText: '下载并安装',
+    })
+    if (ok) await promptAndInstall(result.version)
+  } catch (error) {
+    await ui.alert({ title: '检查更新失败', message: updateErrorText(error), confirmText: '知道了' })
+  }
+}
+
+/** 启动时静默检查更新：出错或已最新都不打扰用户，有新版本才询问。 */
+export async function autoCheckForUpdates(): Promise<void> {
+  const update = useUpdateStore()
+  const ui = useUiStore()
+  try {
+    const result = await update.check({ silent: true })
+    if (!result?.available || !result.version) return
+    const ok = await ui.confirm({
+      title: '发现新版本',
+      message: `当前版本 v${result.currentVersion}，最新版本 v${result.version}。\n是否立即下载并安装？更新完成后应用会自动重启。`,
+      confirmText: '下载并安装',
+    })
+    if (ok) await promptAndInstall(result.version)
+  } catch {
+    // 启动静默检查失败不打扰用户
+  }
 }
 
 /** 立即同步当前工作区并弹出结果提示；下载或删除了本地文件时刷新文件树。 */

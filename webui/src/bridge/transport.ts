@@ -102,6 +102,7 @@ class MockTransport implements Transport {
     lineWidth: 760,
     autoSave: true,
     defaultMode: 'wysiwyg',
+    autoCheckUpdates: true,
   }
 
   private handle(method: string, params: Record<string, unknown>): unknown {
@@ -235,6 +236,13 @@ class MockTransport implements Transport {
         }
       case 'sync.logout':
         return this.handle('sync.status', params)
+      case 'update.info':
+        return { currentVersion: '0.2.0', hasBackup: false }
+      case 'update.check':
+        return { currentVersion: '0.2.0', available: false, hasBackup: false }
+      case 'update.install':
+      case 'update.rollback':
+        throw new Error('浏览器预览模式不支持自动更新')
       case 'sync.spaces':
         return { items: [] }
       case 'sync.login':

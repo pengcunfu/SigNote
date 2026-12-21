@@ -13,6 +13,7 @@ using SigNote.Core.Session.Services;
 using SigNote.Core.Settings.Services;
 using SigNote.Core.Sync.Models;
 using SigNote.Core.Workspaces.Models;
+using SigNote.Host.Infrastructure;
 
 namespace SigNote.Host.WebShell;
 
@@ -33,6 +34,7 @@ internal sealed class WebShellBridge : IDisposable
 
     private readonly CoreWebView2 _core;
     private readonly WebShellWindow _window;
+    private readonly UpdateManager _updates = new();
     private readonly TaskCompletionSource<bool> _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly int _uiThreadId;
     private readonly SynchronizationContext? _uiContext;
@@ -203,10 +205,14 @@ internal sealed class WebShellBridge : IDisposable
                 var info = new
                 {
                     name = "SigNote",
-                    version = typeof(WebShellBridge).Assembly.GetName().Version?.ToString(3) ?? "0.1.0",
+                    version = VersionInfo.Version,
                     dataDir = AppPaths.UserDataDirectory,
                     devMode = WebShellWindow.IsDevMode,
                     launchFile = method == "app.ready" ? LaunchArgs.FilePath : null,
+                    updatedTo = StartupHooks.UpdatedTo,
+                    rolledBackFrom = StartupHooks.RolledBackFrom,
+                    rolledBackTo = StartupHooks.RolledBackTo,
+                    manualRollback = StartupHooks.ManualRollback,
                 };
                 if (method == "app.ready")
                     _ready.TrySetResult(true);
@@ -459,8 +465,41 @@ internal sealed class WebShellBridge : IDisposable
                         current.AutoSave = autoSave.GetBoolean();
                     if (patch.TryGetProperty("defaultMode", out JsonElement defaultMode) && defaultMode.ValueKind == JsonValueKind.String)
                         current.DefaultMode = defaultMode.GetString() ?? current.DefaultMode;
+                    if (patch.TryGetProperty("autoCheckUpdates", out JsonElement autoCheckUpdates) && autoCheckUpdates.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        current.AutoCheckUpdates = autoCheckUpdates.GetBoolean();
                 }
                 return CoreServices.Settings.Update(current);
+            }
+
+            case "update.info":
+                return new
+                {
+                    currentVersion = _updates.CurrentVersion,
+                    hasBackup = _updates.HasBackup,
+                };
+
+            case "update.check":
+                return await _updates.CheckAsync().ConfigureAwait(true);
+
+            case "update.install":
+            {
+                string? expectedVersion = GetString(parameters, "version");
+                UpdateInstallResult result = await _updates
+                    .InstallAsync(
+                        expectedVersion,
+                        percent => PostEvent("update.progress", new { percent, stage = "downloading" }))
+                    .ConfigureAwait(true);
+                // 响应先回给界面，界面保存完文档后会主动关闭窗口；这里留一个兜底关闭。
+                _ = CloseAfterDelayAsync(1500);
+                return result;
+            }
+
+            case "update.rollback":
+            {
+                if (!_updates.RollbackAndRestart())
+                    throw new InvalidOperationException("没有可回滚的上一版本备份");
+                _ = CloseAfterDelayAsync(1500);
+                return new { ok = true };
             }
 
             case "session.load":
@@ -540,6 +579,21 @@ internal sealed class WebShellBridge : IDisposable
 
             default:
                 throw new InvalidOperationException($"未知方法：{method}");
+        }
+    }
+
+    private async Task CloseAfterDelayAsync(int delayMs)
+    {
+        await Task.Delay(delayMs).ConfigureAwait(false);
+        if (_disposed)
+            return;
+        try
+        {
+            _ = _window.Dispatcher.BeginInvoke(new Action(() => _window.CloseWindow(force: true)));
+        }
+        catch
+        {
+            // 窗口已关闭时忽略
         }
     }
 

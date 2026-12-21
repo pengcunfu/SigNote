@@ -4,18 +4,21 @@ import { rpc } from '@/bridge/rpc'
 import type { SessionState } from '@/bridge/contracts'
 import {
   adjustFontSize,
+  autoCheckForUpdates,
   openFileByPath,
   openFileDialog,
   openFind,
   openFolderDialog,
   openSearchPanel,
   requestCloseWindow,
+  showStartupNotice,
   toggleSidebar,
 } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { useUpdateStore } from '@/stores/update'
 import { useWorkspaceStore } from '@/stores/workspace'
 import TitleBar from '@/components/TitleBar.vue'
 import Sidebar from '@/components/Sidebar.vue'
@@ -28,12 +31,14 @@ import DialogHost from '@/components/DialogHost.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
+import UpdateOverlay from '@/components/UpdateOverlay.vue'
 
 const app = useAppStore()
 const ui = useUiStore()
 const workspace = useWorkspaceStore()
 const tabs = useTabsStore()
 const sync = useSyncStore()
+const update = useUpdateStore()
 
 const booted = ref(false)
 let sessionTimer = 0
@@ -42,6 +47,7 @@ let disposed = false
 async function bootstrap(): Promise<void> {
   await app.init()
   sync.init()
+  update.init()
 
   rpc.on('window.closeRequested', () => {
     void requestCloseWindow()
@@ -90,6 +96,14 @@ async function bootstrap(): Promise<void> {
 
   booted.value = true
   scheduleSessionSave()
+  showStartupNotice()
+
+  // 正式版启动后静默检查更新（开发模式不打扰）
+  if (app.settings.autoCheckUpdates && !app.info?.devMode) {
+    window.setTimeout(() => {
+      if (!disposed) void autoCheckForUpdates()
+    }, 3000)
+  }
 }
 
 function scheduleSessionSave(): void {
@@ -272,6 +286,7 @@ onBeforeUnmount(() => {
     <DialogHost />
     <ContextMenu />
     <ToastHost />
+    <UpdateOverlay />
   </div>
 </template>
 

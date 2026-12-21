@@ -29,9 +29,10 @@
 | settings | `settings.get` / `settings.update` | 用户设置（`settings.json`） |
 | session | `session.load` / `session.save` | 上次会话（`session.json`） |
 | sync | `sync.status` / `login` / `register` / `logout` / `spaces` / `createSpace` / `bind` / `unbind` / `setAutoSync` / `now` | 同步账号、空间绑定与立即同步（`sync.json`） |
+| update | `update.info` / `update.check` / `update.install` / `update.rollback` | 自动更新：当前版本 / 备份状态、检查清单、下载并替换重启、回滚 |
 | 其它 | `shell.openExternal` / `log.error` | 打开外部链接、前端错误日志 |
 
-宿主 → 界面事件：`files.changed`（文件监听防抖后的目录与路径列表）、`sync.status`（同步开始 / 完成 / 失败状态）、`window.stateChanged`、`window.closeRequested`（关闭前让前端把待保存内容落盘）。
+宿主 → 界面事件：`files.changed`（文件监听防抖后的目录与路径列表）、`sync.status`（同步开始 / 完成 / 失败状态）、`update.progress`（更新下载进度）、`window.stateChanged`、`window.closeRequested`（关闭前让前端把待保存内容落盘）。
 
 ## 文档读写与冲突
 
@@ -89,6 +90,24 @@ SigNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储�
 - **本地状态**：`sync.json` 保存服务器地址、账号、令牌、自动同步开关，以及每个工作区（`WorkspaceService` 的稳定 Id）对应的 `spaceId / cursor / files` 清单（相对路径 → SHA-256）。
 - **扫描范围**：工作区内所有文件，跳过 `WorkspaceFileService.IsHiddenName` 命中的隐藏 / 忽略目录与文件、符号链接、临时文件及超过 8 MB 的文件。
 - **自动同步**：`WebShellBridge` 在 `document.save` 成功以及 `files.create / rename / delete` 之后调用 `SyncService.ScheduleSync`（2.5 秒防抖）；打开工作区时也会触发。状态通过 `sync.status` 事件推送给界面。
+
+## 自动更新
+
+```
+SigNote.Core/Updates/UpdateService
+  GET https://github.com/pengcunfu/SigNote/releases/latest/download/latest.json
+  → 比较版本 → 下载 SigNote-<ver>-win-x64.exe → SHA256 校验
+SigNote/Infrastructure/UpdateManager
+  → 启动 SigNote.exe --updater apply --newExe ... --pid ... --to <ver>
+SigNote/Infrastructure/Updater
+  → 等待主进程退出 → 备份 SigNote.exe.bak → 替换 exe → 启动新版 --updated-to <ver>
+  → 看门狗 30s 等新版写入 .update_ok（WebShellWindow 初始化成功后 MarkReady）
+  → 失败 / 超时自动回滚 .bak 并重启旧版；成功时更新卸载注册表 DisplayVersion
+```
+
+- 版本号单一来源：`SigNote/Infrastructure/VersionInfo.cs` 读取程序集 `FileVersion`（由 csproj 注入）。
+- 更新清单地址可用 `SIGNOTE_UPDATE_MANIFEST` 覆盖（本地联调）；默认走 `github.com/.../releases/latest/download/` 静态地址，不调用 GitHub API。
+- 发布产物由 `scripts/package-release.ps1` 生成独立 exe、`.exe.sha256` 与 `latest.json`，`release.yml` 校验后一并上传到 GitHub Release。
 
 ## 数据目录
 

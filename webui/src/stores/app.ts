@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lineWidth: 760,
   autoSave: true,
   defaultMode: 'wysiwyg',
+  autoCheckUpdates: true,
 }
 
 export const useAppStore = defineStore('app', () => {

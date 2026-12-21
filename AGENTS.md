@@ -29,6 +29,7 @@
 9. 不要结束用户正在运行的 SigNote 进程：需要启动验证时用独立的 `SIGNOTE_DATA_DIR`（以及 `SIGNOTE_WEBVIEW2_USER_DATA_FOLDER`）另起实例，测完只关闭自己启动的那个。
 10. 同步协议改动必须同时更新两端：`SigNote.Core/Sync/Models/SyncModels.cs`（客户端 DTO）与 `SigNote.Server/Sync/SyncModels.cs`（服务端 DTO），字段按 camelCase 对应；服务端路径必须过 `SyncPath.Validate`。同步写入工作区文件后由文件监听通知界面刷新。
 11. 发版走 GitHub Releases：推送 `v*.*.*` 标签触发 `.github/workflows/release.yml`（校验 `VERSION` / csproj / `CHANGELOG.md`、构建 webui、跑测试、打包并 `gh release create`）。先提交版本与变更记录，再 `make release`。
+12. 自动更新链路必须保持闭环：`scripts/package-release.ps1` 生成独立 exe、`.exe.sha256` 与 `latest.json`，`release.yml` 校验并上传 `latest.json`；客户端 `UpdateService` 从 `releases/latest/download/latest.json` 读取清单、校验 SHA256 后交给 `SigNote/Infrastructure/Updater.cs` 替换 exe 并看门狗回滚。`WebShellWindow` 启动成功后必须调用 `Updater.MarkReady()` 写 `.update_ok`，否则更新会被回滚。本地联调可用 `SIGNOTE_UPDATE_MANIFEST` 覆盖清单地址。
 
 ## 常用命令
 

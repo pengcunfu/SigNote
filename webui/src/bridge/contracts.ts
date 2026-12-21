@@ -4,6 +4,10 @@ export interface AppInfo {
   dataDir: string
   devMode: boolean
   launchFile?: string | null
+  updatedTo?: string | null
+  rolledBackFrom?: string | null
+  rolledBackTo?: string | null
+  manualRollback?: boolean
 }
 
 export interface Workspace {
@@ -67,6 +71,7 @@ export interface AppSettings {
   lineWidth: number
   autoSave: boolean
   defaultMode: EditorMode
+  autoCheckUpdates: boolean
 }
 
 export interface SessionState {
@@ -135,11 +140,37 @@ export interface SyncNowResult {
   status: SyncStatus
 }
 
+export interface UpdateInfoResult {
+  currentVersion: string
+  hasBackup: boolean
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string
+  available: boolean
+  version?: string | null
+  downloadUrl?: string | null
+  sha256?: string | null
+  hasBackup: boolean
+}
+
+export interface UpdateInstallResult {
+  ok: boolean
+  version: string
+  restarting: boolean
+}
+
+export interface UpdateProgressEvent {
+  percent: number
+  stage: 'downloading' | 'installing'
+}
+
 export interface EventMap {
   'window.stateChanged': WindowStateEvent
   'window.closeRequested': Record<string, never>
   'files.changed': FilesChangedEvent
   'sync.status': SyncStatus
+  'update.progress': UpdateProgressEvent
 }
 
 export interface MethodMap {
@@ -198,6 +229,11 @@ export interface MethodMap {
   'sync.unbind': { params: undefined; result: SyncStatus }
   'sync.setAutoSync': { params: { enabled: boolean }; result: SyncStatus }
   'sync.now': { params: undefined; result: SyncNowResult }
+
+  'update.info': { params: undefined; result: UpdateInfoResult }
+  'update.check': { params: undefined; result: UpdateCheckResult }
+  'update.install': { params: { version?: string } | undefined; result: UpdateInstallResult }
+  'update.rollback': { params: undefined; result: { ok: boolean } }
 }
 
 export type Method = keyof MethodMap

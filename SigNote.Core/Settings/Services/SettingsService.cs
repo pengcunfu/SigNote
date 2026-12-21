@@ -18,6 +18,8 @@ public sealed class AppSettings
     public bool AutoSave { get; set; } = true;
     /// <summary>wysiwyg | source</summary>
     public string DefaultMode { get; set; } = "wysiwyg";
+    /// <summary>启动时自动检查更新（仅正式版生效）。</summary>
+    public bool AutoCheckUpdates { get; set; } = true;
 }
 
 public sealed class SettingsService
@@ -60,6 +62,7 @@ public sealed class SettingsService
                 LineWidth = patch.LineWidth,
                 AutoSave = patch.AutoSave,
                 DefaultMode = patch.DefaultMode,
+                AutoCheckUpdates = patch.AutoCheckUpdates,
             });
             Save();
             return Clone(_settings);
@@ -85,6 +88,7 @@ public sealed class SettingsService
         LineWidth = s.LineWidth,
         AutoSave = s.AutoSave,
         DefaultMode = s.DefaultMode,
+        AutoCheckUpdates = s.AutoCheckUpdates,
     };
 
     private AppSettings Load()

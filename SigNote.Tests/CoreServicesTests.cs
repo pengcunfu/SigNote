@@ -208,20 +208,24 @@ public class SettingsAndSessionTests : IDisposable
         Assert.Equal("light", defaults.Theme);
         Assert.Equal(16, defaults.FontSize);
         Assert.True(defaults.AutoSave);
+        Assert.True(defaults.AutoCheckUpdates);
 
         defaults.Theme = "dark";
         defaults.FontSize = 999;
         defaults.SidebarWidth = 10;
         defaults.DefaultMode = "bogus";
+        defaults.AutoCheckUpdates = false;
         AppSettings updated = service.Update(defaults);
 
         Assert.Equal("dark", updated.Theme);
         Assert.Equal(32, updated.FontSize);
         Assert.Equal(180, updated.SidebarWidth);
         Assert.Equal("wysiwyg", updated.DefaultMode);
+        Assert.False(updated.AutoCheckUpdates);
 
         var reloaded = new SettingsService(Path.Combine(_ws.Root, "settings.json"));
         Assert.Equal("dark", reloaded.Get().Theme);
+        Assert.False(reloaded.Get().AutoCheckUpdates);
     }
 
     [Fact]

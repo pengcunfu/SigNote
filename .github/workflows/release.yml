@@ -172,12 +172,26 @@ jobs:
           $expected = @(
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.zip",
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.zip.sha256",
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.exe",
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.exe.sha256",
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe",
-            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe.sha256"
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe.sha256",
+            "$releaseDir/latest.json"
           )
           foreach ($path in $expected) {
             if (-not (Test-Path $path)) { throw "发布产物缺失: $path" }
           }
+
+          # latest.json 必须指向独立 exe，且 sha256 与实际文件一致，否则客户端自动更新会失败。
+          $manifest = Get-Content "$releaseDir/latest.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+          $exePath = "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.exe"
+          $exeHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exePath).Hash.ToLower()
+          if ($manifest.version -ne $version) { throw "latest.json version 为 '$($manifest.version)'，期望 '$version'" }
+          if ($manifest.sha256 -ne $exeHash) { throw "latest.json sha256 与 $exePath 不一致" }
+          if ($manifest.url -notlike "*/releases/download/v$version/SigNote-$version-${{ env.RUNTIME }}.exe") {
+            throw "latest.json url 异常: $($manifest.url)"
+          }
+          Write-Host "OK: latest.json -> $($manifest.url)"
 
           $setup = Join-Path $releaseDir "SigNote-$version-${{ env.RUNTIME }}-setup.exe"
           $setupInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($setup)
@@ -222,8 +236,11 @@ jobs:
           $assets = @(
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.zip",
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.zip.sha256",
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.exe",
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}.exe.sha256",
             "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe",
-            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe.sha256"
+            "$releaseDir/SigNote-$version-${{ env.RUNTIME }}-setup.exe.sha256",
+            "$releaseDir/latest.json"
           )
 
           $ghArgs = @('release', 'create', '${{ github.ref_name }}') + $assets + @(
@@ -242,4 +259,5 @@ jobs:
             artifacts/release/*.zip
             artifacts/release/*.exe
             artifacts/release/*.sha256
+            artifacts/release/latest.json
           retention-days: 30

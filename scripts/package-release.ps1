@@ -1,12 +1,16 @@
-# Build the release artifacts: portable zip + NSIS installer + sha256 files.
+# Build the release artifacts: portable zip + standalone updater exe +
+# NSIS installer + sha256 files + latest.json (auto-update manifest).
 # Usage:
 #   .\scripts\package-release.ps1
 #   .\scripts\package-release.ps1 -OutputDir .\publish\release -NsisDir D:\App\Package\NSIS3.11
 # Output layout (default OutputDir = publish\release):
 #   SigNote-<ver>-win-x64.zip
 #   SigNote-<ver>-win-x64.zip.sha256
+#   SigNote-<ver>-win-x64.exe                 (standalone exe used by auto-update)
+#   SigNote-<ver>-win-x64.exe.sha256
 #   SigNote-<ver>-win-x64-setup.exe
 #   SigNote-<ver>-win-x64-setup.exe.sha256
+#   latest.json
 
 param(
     [ValidateSet('Debug', 'Release')]
@@ -17,6 +21,8 @@ param(
     [string]$OutputDir = '',
 
     [string]$NsisDir = '',
+
+    [string]$Repository = 'pengcunfu/SigNote',
 
     [switch]$SkipInstaller
 )
@@ -77,11 +83,18 @@ function Resolve-Makensis([string]$PreferredDir) {
 
 $appPublish = Join-Path $OutputDir 'app-publish'
 
-Write-Host "== 1/3 publish single-file app =="
+Write-Host "== 1/4 publish single-file app =="
 & (Join-Path $PSScriptRoot 'publish.ps1') -Configuration $Configuration -Runtime $Runtime -OutputDir $appPublish
 if ($LASTEXITCODE -ne 0) { throw "publish.ps1 failed" }
 
-Write-Host "== 2/3 portable zip =="
+Write-Host "== 2/4 standalone updater exe =="
+$updaterExe = Join-Path $OutputDir "$assemblyName-$semver-$Runtime.exe"
+Copy-Item -LiteralPath (Join-Path $appPublish "$assemblyName.exe") -Destination $updaterExe -Force
+$updaterHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $updaterExe).Hash.ToLower()
+"$updaterHash  $(Split-Path -Leaf $updaterExe)" |
+    Set-Content -LiteralPath "$updaterExe.sha256" -Encoding ASCII
+
+Write-Host "== 3/4 portable zip =="
 $appStage = Join-Path $OutputDir "app\$assemblyName-$semver-$Runtime"
 New-Item -ItemType Directory -Force -Path $appStage | Out-Null
 Copy-Item -LiteralPath (Join-Path $appPublish "$assemblyName.exe") -Destination $appStage -Force
@@ -117,7 +130,7 @@ $appHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $appZip).Hash.ToLower()
 "$appHash  $(Split-Path -Leaf $appZip)" | Set-Content -LiteralPath "$appZip.sha256" -Encoding ASCII
 
 if (-not $SkipInstaller) {
-    Write-Host "== 3/3 NSIS installer =="
+    Write-Host "== 4/4 NSIS installer =="
     $makensis = Resolve-Makensis $NsisDir
     if (-not $makensis) {
         throw "makensis.exe not found. Install NSIS 3.x, pass -NsisDir, or use -SkipInstaller."
@@ -163,6 +176,19 @@ if (-not $SkipInstaller) {
 
     Remove-Item -Path $installerStage -Recurse -Force
 }
+
+# latest.json: client auto-update reads it from
+# https://github.com/<Repository>/releases/latest/download/latest.json
+$manifest = [ordered]@{
+    version = $semver
+    url = "https://github.com/$Repository/releases/download/v$semver/$assemblyName-$semver-$Runtime.exe"
+    sha256 = $updaterHash
+}
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText(
+    (Join-Path $OutputDir 'latest.json'),
+    (($manifest | ConvertTo-Json) + "`n"),
+    $utf8NoBom)
 
 Write-Host ""
 Write-Host "OK: release -> $OutputDir"

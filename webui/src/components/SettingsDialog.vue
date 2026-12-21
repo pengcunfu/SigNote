@@ -4,11 +4,13 @@ import { syncNowWithToast } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
 import { useUiStore } from '@/stores/ui'
+import { useUpdateStore } from '@/stores/update'
 import { useWorkspaceStore } from '@/stores/workspace'
 
 const app = useAppStore()
 const ui = useUiStore()
 const sync = useSyncStore()
+const update = useUpdateStore()
 const workspace = useWorkspaceStore()
 
 const serverUrl = ref('')
@@ -58,6 +60,7 @@ watch(
   (open) => {
     if (!open) return
     message.value = ''
+    void update.refreshInfo()
     void sync.refresh().then(() => {
       if (!serverUrl.value) serverUrl.value = sync.status.serverUrl
       if (!username.value) username.value = sync.status.username
@@ -159,6 +162,44 @@ async function handleSyncNow(): Promise<void> {
     await syncNowWithToast()
   } finally {
     syncBusy.value = false
+  }
+}
+
+async function handleCheckUpdates(): Promise<void> {
+  try {
+    await update.check()
+  } catch {
+    // 错误信息显示在更新区域
+  }
+}
+
+async function handleInstallUpdate(): Promise<void> {
+  const version = update.availableVersion
+  const ok = await ui.confirm({
+    title: '发现新版本',
+    message: `是否立即下载并安装${version ? ` v${version}` : ''}？更新完成后应用会自动重启。`,
+    confirmText: '下载并安装',
+  })
+  if (!ok) return
+  try {
+    await update.install(version ?? undefined)
+  } catch {
+    // 错误信息显示在更新区域
+  }
+}
+
+async function handleRollback(): Promise<void> {
+  const ok = await ui.confirm({
+    title: '回滚版本',
+    message: '将恢复到更新前的上一版本并重启应用，是否继续？',
+    confirmText: '回滚',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await update.rollback()
+  } catch {
+    // 错误信息显示在更新区域
   }
 }
 
@@ -319,6 +360,36 @@ const syncStatusText = computed(() => {
 
           <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
         </template>
+
+        <div class="setting-group-title">更新</div>
+        <div class="setting-row">
+          <span class="setting-label">当前版本 <em>v{{ update.currentVersion || app.info?.version || '' }}</em></span>
+          <button class="btn small" :disabled="update.checking || update.installing" @click="handleCheckUpdates">
+            {{ update.checking ? '检查中…' : '检查更新' }}
+          </button>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">启动时自动检查更新 <em>仅正式版生效</em></span>
+          <label class="switch">
+            <input
+              type="checkbox"
+              :checked="app.settings.autoCheckUpdates"
+              @change="app.updateSettings({ autoCheckUpdates: ($event.target as HTMLInputElement).checked })"
+            />
+            <span class="switch-track" />
+          </label>
+        </div>
+        <div v-if="update.availableVersion" class="setting-row">
+          <span class="setting-label">新版本 <em>v{{ update.availableVersion }}</em></span>
+          <button class="btn small primary" :disabled="update.installing" @click="handleInstallUpdate">下载并安装</button>
+        </div>
+        <div v-if="update.hasBackup" class="setting-row">
+          <span class="setting-label">上一版本备份 <em>可回滚到更新前的版本</em></span>
+          <button class="btn small" :disabled="update.installing" @click="handleRollback">回滚</button>
+        </div>
+        <div v-if="update.statusText || update.error" class="sync-status-line" :class="{ error: !!update.error }">
+          {{ update.error || update.statusText }}
+        </div>
 
         <div v-if="message" class="sync-message" :class="messageKind">{{ message }}</div>
       </div>

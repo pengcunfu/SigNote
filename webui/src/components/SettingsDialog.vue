@@ -316,7 +316,7 @@ const syncStatusText = computed(() => {
               <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前文件夹</button>
             </div>
             <div class="setting-row">
-              <span class="setting-label">自动备份 <em>保存后自动上传，打开文件夹时自动拉取</em></span>
+              <span class="setting-label">自动备份 <em>实时自动备份：保存后自动上传，定时拉取云端变更</em></span>
               <label class="switch">
                 <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
                 <span class="switch-track" />

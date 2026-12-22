@@ -90,7 +90,11 @@ async function submit(): Promise<void> {
     password.value = ''
     confirmPassword.value = ''
     ui.authVisible = false
-    ui.toast(mode.value === 'register' ? '注册成功，已登录' : '登录成功', 'success')
+    if (mode.value === 'register') {
+      ui.toast(sync.status.bound ? '注册成功，已自动开启云端备份' : '注册成功，已登录', 'success')
+    } else {
+      ui.toast(sync.status.bound ? '登录成功，已自动开启云端备份' : '登录成功', 'success')
+    }
   } catch (err) {
     error.value = errorText(err)
   } finally {

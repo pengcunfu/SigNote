@@ -84,6 +84,7 @@ SigNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储�
 
 - **数据模型**：`users`（PBKDF2-SHA256 密码哈希，`is_admin` / `disabled` / `last_login_at`，注册账号一律为普通用户）、`tokens`（只存令牌 SHA-256，带过期时间，禁用或重置密码时吊销）、`spaces`（每个用户多个同步空间，`rev` 为空间版本号）、`files`（`space_id + path` 主键，记录 `hash / size / mtime_ms / rev / deleted` 墓碑）、`settings`（`allowRegistration` 等运行时设置）。文件内容按 SHA-256 存放在 `blobs/<前两位>/<hash>`，删除用户 / 空间后回收未被引用的 blob。
 - **管理后台**：服务端内嵌管理页面（`/admin`，`Admin/admin.html` 为嵌入资源），仅管理员可登录（`POST /api/admin/login` 对非管理员返回 403），登录后通过 `/api/admin/*` 管理多用户：总览统计（`overview`）、用户列表 / 搜索 / 创建 / 更新（禁用、管理员、重置密码）/ 删除、查看用户空间与空间文件、删除空间、注册开关（`settings`）。非管理员访问返回 403；不能禁用 / 删除自己，且至少保留一个可用管理员。管理员账号由 `.env` 预设（`DotEnv` 启动时加载 `.env`，真实环境变量优先）：`SIGNOTE_SERVER_ADMIN_USER` / `SIGNOTE_SERVER_ADMIN_PASSWORD` 会在启动时创建或提升管理员并同步密码。
+- **自动实时同步**：登录后或打开文件夹时若未绑定空间，`SyncService.EnsureAutoBackupAsync` 优先复用云端已有空间（同名空间、唯一空间，或本地为空时文件最多的空间，新设备登录即可自动拉取云端数据），云端没有任何空间时才新建；保存 / 新建 / 重命名 / 删除后约 0.8 秒防抖自动同步，同时后台每 5 秒轮询一次拉取云端变更（`AutoSync` 可在设置中关闭）。
 - **同步协议**：`POST /api/spaces/{id}/sync`，请求 `{ cursor, changes: [{ path, hash, mtimeMs, deleted, contentBase64? }] }`，响应 `{ cursor, files: [游标之后的全部变更（含内容）], conflicts, acceptedUploads, acceptedDeletes }`。
   - 服务端接受规则：新文件直接写入；服务端该文件的 `rev <= cursor`（客户端基于最新版本修改）时覆盖；`rev > cursor` 且内容不同视为并发修改，保留服务端版本并把服务端内容放进 `conflicts` 返回。
   - 删除：`rev <= cursor` 时写入墓碑并推进版本；服务端已有更新时忽略删除，客户端会在拉取阶段拿回服务端版本。服务端已删除但客户端仍上传该文件时以客户端为准恢复。

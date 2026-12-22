@@ -45,7 +45,7 @@ function runItem(item: ContextMenuItem): void {
 </script>
 
 <template>
-  <div v-if="ui.contextMenu" class="ctx-layer" @mousedown="onClickOutside" @contextmenu.prevent="onClickOutside">
+  <div v-if="ui.contextMenu" class="ctx-layer" @mousedown.self="onClickOutside" @contextmenu.prevent="onClickOutside">
     <div ref="menuEl" class="ctx-menu" :style="{ left: position.left + 'px', top: position.top + 'px' }">
       <template v-for="(item, index) in ui.contextMenu.items" :key="index">
         <div v-if="item.separator" class="ctx-sep" />

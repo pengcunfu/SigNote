@@ -266,6 +266,7 @@ internal sealed class WebShellBridge : IDisposable
                     CoreServices.Watchers.Unwatch(previous.Id);
                 CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
                 ScheduleSync();
+                await CoreServices.Sync.EnsureAutoBackupAsync(workspace.Id, workspace.Path, workspace.Name);
                 return workspace;
             }
 
@@ -275,6 +276,7 @@ internal sealed class WebShellBridge : IDisposable
                 if (current is not null)
                     CoreServices.Watchers.Unwatch(current.Id);
                 CoreServices.Workspaces.Close();
+                CoreServices.Sync.ClearActiveWorkspace();
                 return new { ok = true };
             }
 
@@ -528,9 +530,13 @@ internal sealed class WebShellBridge : IDisposable
                 string serverUrl = GetString(parameters, "serverUrl") ?? "";
                 string username = GetString(parameters, "username") ?? "";
                 string password = GetString(parameters, "password") ?? "";
-                return method == "sync.register"
+                var result = method == "sync.register"
                     ? await CoreServices.Sync.RegisterAsync(serverUrl, username, password)
                     : await CoreServices.Sync.LoginAsync(serverUrl, username, password);
+                Workspace? loginWorkspace = CoreServices.Workspaces.Current;
+                if (loginWorkspace is not null)
+                    await CoreServices.Sync.EnsureAutoBackupAsync(loginWorkspace.Id, loginWorkspace.Path, loginWorkspace.Name);
+                return result;
             }
 
             case "sync.logout":
@@ -565,8 +571,16 @@ internal sealed class WebShellBridge : IDisposable
 
             case "sync.setAutoSync":
             {
-                CoreServices.Sync.SetAutoSync(GetBool(parameters, "enabled"));
+                bool enabled = GetBool(parameters, "enabled");
+                CoreServices.Sync.SetAutoSync(enabled);
                 Workspace? current = CoreServices.Workspaces.Current;
+                if (current is not null)
+                {
+                    if (enabled)
+                        await CoreServices.Sync.EnsureAutoBackupAsync(current.Id, current.Path, current.Name);
+                    else
+                        CoreServices.Sync.ClearActiveWorkspace();
+                }
                 return CoreServices.Sync.GetStatus(current?.Id);
             }
 

@@ -122,7 +122,7 @@ function handleLogout(): void {
           <span class="info-value ellipsis" :title="sync.status.serverUrl">{{ sync.status.serverUrl }}</span>
         </div>
         <div class="info-row">
-          <span class="info-label">自动备份</span>
+          <span class="info-label">自动备份（实时）</span>
           <label class="switch">
             <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
             <span class="switch-track" />

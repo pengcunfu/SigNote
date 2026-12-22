@@ -196,6 +196,44 @@ public class SyncEndToEndTests : IAsyncLifetime
         new(new SyncConfigStore(Path.Combine(_root.Root, $"{name}.json")), new SyncClient());
 
     [Fact]
+    public async Task EnsureAutoBackup_CreatesSpaceAndBinds()
+    {
+        using SyncService client = NewClient("auto");
+        await client.RegisterAsync(_url, "alice", "secret123");
+        await client.EnsureAutoBackupAsync("ws-auto", DirA, "我的文件夹");
+
+        SyncStatus status = client.GetStatus("ws-auto");
+        Assert.True(status.Bound);
+        Assert.Equal("我的文件夹", status.SpaceName);
+        List<SyncSpaceInfo> spaces = await client.ListSpacesAsync();
+        Assert.Single(spaces);
+        Assert.Equal("我的文件夹", spaces[0].Name);
+    }
+
+    [Fact]
+    public async Task EnsureAutoBackup_OnNewDeviceBindsExistingSpaceAndDownloads()
+    {
+        using SyncService deviceA = NewClient("device-a");
+        await deviceA.RegisterAsync(_url, "alice", "secret123");
+        SyncSpaceInfo space = await deviceA.CreateSpaceAsync("我的笔记");
+        deviceA.BindSpace("ws-a", space);
+        await File.WriteAllTextAsync(Path.Combine(DirA, "a.md"), "from device A");
+        await deviceA.SyncNowAsync("ws-a", DirA);
+
+        // 新设备登录同一账号并打开文件夹：自动绑定已有空间而不是新建，并拉取云端文件
+        using SyncService deviceB = NewClient("device-b");
+        await deviceB.LoginAsync(_url, "alice", "secret123");
+        await deviceB.EnsureAutoBackupAsync("ws-b", DirB, "另一台设备");
+        SyncStatus status = deviceB.GetStatus("ws-b");
+        Assert.True(status.Bound);
+        Assert.Equal(space.Id, status.SpaceId);
+        Assert.Single(await deviceB.ListSpacesAsync());
+
+        await deviceB.SyncNowAsync("ws-b", DirB);
+        Assert.Equal("from device A", await File.ReadAllTextAsync(Path.Combine(DirB, "a.md")));
+    }
+
+    [Fact]
     public async Task TwoWorkspaces_SyncConflictAndDelete()
     {
         using SyncService clientA = NewClient("client-a");

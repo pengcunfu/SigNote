@@ -1,12 +1,24 @@
 using Microsoft.Data.Sqlite;
+using SigNote.Server.Admin;
 using SigNote.Server.Security;
 using SigNote.Server.Sync;
 
 namespace SigNote.Server.Storage;
 
-public sealed record UserRecord(string Id, string Username, string PasswordHash, string PasswordSalt);
+public sealed record UserRecord(
+    string Id,
+    string Username,
+    string PasswordHash,
+    string PasswordSalt,
+    bool IsAdmin = false,
+    bool Disabled = false,
+    string CreatedAt = "",
+    string? LastLoginAt = null);
 
 public sealed record SpaceRecord(string Id, string Name, long Rev, string CreatedAt);
+
+/// <summary>登录校验结果：区分「账号或密码错误」与「账号已被禁用」。</summary>
+public sealed record AuthOutcome(UserRecord? User, bool Disabled);
 
 /// <summary>
 /// 服务端存储：SQLite 保存账号、令牌、同步空间与文件元数据，文件内容按 SHA-256 存于 blobs 目录。
@@ -49,7 +61,14 @@ public sealed class ServerStore : IDisposable
                 username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                 password_hash TEXT NOT NULL,
                 password_salt TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                is_admin INTEGER NOT NULL DEFAULT 0,
+                disabled INTEGER NOT NULL DEFAULT 0,
+                last_login_at TEXT
+            );
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS tokens (
                 token_hash TEXT PRIMARY KEY,
@@ -77,6 +96,30 @@ public sealed class ServerStore : IDisposable
             );
             CREATE INDEX IF NOT EXISTS idx_files_space_rev ON files(space_id, rev);
             """);
+
+        // 旧数据库升级：补齐管理后台需要的列
+        EnsureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn("users", "disabled", "INTEGER NOT NULL DEFAULT 0");
+        EnsureColumn("users", "last_login_at", "TEXT");
+    }
+
+    private void EnsureColumn(string table, string column, string definition)
+    {
+        bool exists = false;
+        using (SqliteCommand info = Command(null, $"PRAGMA table_info({table})"))
+        using (SqliteDataReader reader = info.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists)
+            Exec($"ALTER TABLE {table} ADD COLUMN {column} {definition}");
     }
 
     // ------------------------------------------------------------------ 账号
@@ -89,8 +132,8 @@ public sealed class ServerStore : IDisposable
             return "用户名长度需为 3 到 32 个字符";
         foreach (char c in username)
         {
-            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'))
-                return "用户名只能包含字母、数字、下划线、短横线和点";
+            if (!(char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or '@'))
+                return "用户名只能包含字母、数字、下划线、短横线、点和 @";
         }
         return null;
     }
@@ -104,7 +147,7 @@ public sealed class ServerStore : IDisposable
         return null;
     }
 
-    /// <summary>注册账号；用户名已存在时返回 null。</summary>
+    /// <summary>注册账号；用户名已存在时返回 null。注册账号一律为普通用户，管理员由 .env 预设或后台创建。</summary>
     public UserRecord? Register(string username, string password)
     {
         lock (_gate)
@@ -116,28 +159,39 @@ public sealed class ServerStore : IDisposable
             }
             (string hash, string salt) = PasswordHasher.Hash(password);
             string id = Guid.NewGuid().ToString("N");
+            string createdAt = DateTimeOffset.UtcNow.ToString("O");
             using (SqliteCommand insert = Command(null,
-                "INSERT INTO users (id, username, password_hash, password_salt, created_at) VALUES ($id, $u, $h, $s, $c)",
-                ("$id", id), ("$u", username), ("$h", hash), ("$s", salt), ("$c", DateTimeOffset.UtcNow.ToString("O"))))
+                "INSERT INTO users (id, username, password_hash, password_salt, created_at, is_admin, disabled) VALUES ($id, $u, $h, $s, $c, 0, 0)",
+                ("$id", id), ("$u", username), ("$h", hash), ("$s", salt), ("$c", createdAt)))
             {
                 insert.ExecuteNonQuery();
             }
-            return new UserRecord(id, username, hash, salt);
+            return new UserRecord(id, username, hash, salt, false, false, createdAt);
         }
     }
 
-    public UserRecord? Authenticate(string username, string password)
+    public AuthOutcome Authenticate(string username, string password)
     {
         lock (_gate)
         {
             using SqliteCommand cmd = Command(null,
-                "SELECT id, username, password_hash, password_salt FROM users WHERE username = $u",
+                "SELECT id, username, password_hash, password_salt, is_admin, disabled, created_at, last_login_at FROM users WHERE username = $u",
                 ("$u", username));
             using SqliteDataReader reader = cmd.ExecuteReader();
             if (!reader.Read())
-                return null;
-            var user = new UserRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
-            return PasswordHasher.Verify(password, user.PasswordHash, user.PasswordSalt) ? user : null;
+                return new AuthOutcome(null, false);
+            var user = new UserRecord(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7));
+            if (!PasswordHasher.Verify(password, user.PasswordHash, user.PasswordSalt))
+                return new AuthOutcome(null, false);
+            if (user.Disabled)
+                return new AuthOutcome(null, true);
+            string now = DateTimeOffset.UtcNow.ToString("O");
+            using (SqliteCommand touch = Command(null, "UPDATE users SET last_login_at = $now WHERE id = $id", ("$now", now), ("$id", user.Id)))
+                touch.ExecuteNonQuery();
+            return new AuthOutcome(user with { LastLoginAt = now }, false);
         }
     }
 
@@ -173,7 +227,8 @@ public sealed class ServerStore : IDisposable
             string tokenHash = PasswordHasher.HashToken(token);
             using SqliteCommand cmd = Command(null,
                 """
-                SELECT u.id, u.username, u.password_hash, u.password_salt, t.expires_at
+                SELECT u.id, u.username, u.password_hash, u.password_salt, t.expires_at,
+                       u.is_admin, u.disabled, u.created_at, u.last_login_at
                 FROM tokens t JOIN users u ON u.id = t.user_id
                 WHERE t.token_hash = $h
                 """,
@@ -183,7 +238,12 @@ public sealed class ServerStore : IDisposable
                 return null;
             if (!DateTimeOffset.TryParse(reader.GetString(4), out DateTimeOffset expires) || expires <= DateTimeOffset.UtcNow)
                 return null;
-            return new UserRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
+            if (reader.GetInt64(6) != 0)
+                return null;
+            return new UserRecord(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetInt64(5) != 0, false, reader.GetString(7),
+                reader.IsDBNull(8) ? null : reader.GetString(8));
         }
     }
 
@@ -195,6 +255,429 @@ public sealed class ServerStore : IDisposable
         {
             using SqliteCommand cmd = Command(null, "DELETE FROM tokens WHERE token_hash = $h", ("$h", PasswordHasher.HashToken(token)));
             cmd.ExecuteNonQuery();
+        }
+    }
+
+    // ------------------------------------------------------------------ 管理后台
+
+    /// <summary>
+    /// 按 .env / 环境变量预设管理员账号：不存在则创建；已存在则确保为管理员、解除禁用，
+    /// 并将密码同步为配置值（密码变化时吊销该账号已有令牌）。
+    /// </summary>
+    public UserRecord? EnsureBootstrapAdmin(string username, string password)
+    {
+        username = username.Trim();
+        if (ValidateUsername(username) is not null || ValidatePassword(password) is not null)
+            return null;
+        lock (_gate)
+        {
+            using SqliteCommand find = Command(null,
+                "SELECT id, username, password_hash, password_salt, is_admin, disabled, created_at, last_login_at FROM users WHERE username = $u",
+                ("$u", username));
+            using (SqliteDataReader reader = find.ExecuteReader())
+            {
+                if (reader.Read())
+                {
+                    var existing = new UserRecord(
+                        reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                        reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.GetString(6),
+                        reader.IsDBNull(7) ? null : reader.GetString(7));
+                    bool passwordMatches = PasswordHasher.Verify(password, existing.PasswordHash, existing.PasswordSalt);
+                    if (!existing.IsAdmin || existing.Disabled || !passwordMatches)
+                    {
+                        string hash = existing.PasswordHash;
+                        string salt = existing.PasswordSalt;
+                        if (!passwordMatches)
+                            (hash, salt) = PasswordHasher.Hash(password);
+                        using SqliteCommand update = Command(null,
+                            "UPDATE users SET is_admin = 1, disabled = 0, password_hash = $h, password_salt = $s WHERE id = $id",
+                            ("$h", hash), ("$s", salt), ("$id", existing.Id));
+                        update.ExecuteNonQuery();
+                        if (!passwordMatches)
+                        {
+                            using SqliteCommand revoke = Command(null,
+                                "DELETE FROM tokens WHERE user_id = $id", ("$id", existing.Id));
+                            revoke.ExecuteNonQuery();
+                        }
+                        existing = existing with { IsAdmin = true, Disabled = false, PasswordHash = hash, PasswordSalt = salt };
+                    }
+                    return existing;
+                }
+            }
+            return CreateUserLocked(username, password, isAdmin: true);
+        }
+    }
+
+    public UserRecord? FindUserById(string userId)
+    {
+        lock (_gate)
+            return FindUserByIdLocked(userId);
+    }
+
+    public int CountAdmins()
+    {
+        lock (_gate)
+        {
+            using SqliteCommand cmd = Command(null, "SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0");
+            return Convert.ToInt32(cmd.ExecuteScalar());
+        }
+    }
+
+    public List<AdminUserInfo> ListUsers(string? query)
+    {
+        lock (_gate)
+        {
+            string? pattern = string.IsNullOrWhiteSpace(query)
+                ? null
+                : "%" + EscapeLike(query.Trim()) + "%";
+            using SqliteCommand cmd = Command(null,
+                """
+                SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.last_login_at,
+                       (SELECT COUNT(*) FROM spaces s WHERE s.user_id = u.id),
+                       (SELECT COUNT(*) FROM files f JOIN spaces s ON s.id = f.space_id
+                        WHERE s.user_id = u.id AND f.deleted = 0),
+                       (SELECT COALESCE(SUM(f.size), 0) FROM files f JOIN spaces s ON s.id = f.space_id
+                        WHERE s.user_id = u.id AND f.deleted = 0)
+                FROM users u
+                WHERE ($pattern IS NULL OR u.username LIKE $pattern ESCAPE '\')
+                ORDER BY u.created_at DESC, u.username
+                """,
+                ("$pattern", pattern));
+            using SqliteDataReader reader = cmd.ExecuteReader();
+            var list = new List<AdminUserInfo>();
+            while (reader.Read())
+            {
+                list.Add(new AdminUserInfo
+                {
+                    Id = reader.GetString(0),
+                    Username = reader.GetString(1),
+                    IsAdmin = reader.GetInt64(2) != 0,
+                    Disabled = reader.GetInt64(3) != 0,
+                    CreatedAt = reader.GetString(4),
+                    LastLoginAt = reader.IsDBNull(5) ? null : reader.GetString(5),
+                    SpaceCount = reader.GetInt32(6),
+                    FileCount = reader.GetInt32(7),
+                    StorageBytes = reader.GetInt64(8),
+                });
+            }
+            return list;
+        }
+    }
+
+    public AdminUserInfo? GetUserInfo(string userId)
+    {
+        lock (_gate)
+            return GetUserInfoLocked(userId);
+    }
+
+    /// <summary>管理员创建账号；用户名已存在时返回 null。</summary>
+    public UserRecord? CreateUser(string username, string password, bool isAdmin)
+    {
+        lock (_gate)
+        {
+            using SqliteCommand check = Command(null, "SELECT id FROM users WHERE username = $u", ("$u", username));
+            if (check.ExecuteScalar() is not null)
+                return null;
+            return CreateUserLocked(username, password, isAdmin);
+        }
+    }
+
+    private UserRecord CreateUserLocked(string username, string password, bool isAdmin)
+    {
+        (string hash, string salt) = PasswordHasher.Hash(password);
+        string id = Guid.NewGuid().ToString("N");
+        string createdAt = DateTimeOffset.UtcNow.ToString("O");
+        using SqliteCommand insert = Command(null,
+            "INSERT INTO users (id, username, password_hash, password_salt, created_at, is_admin, disabled) VALUES ($id, $u, $h, $s, $c, $a, 0)",
+            ("$id", id), ("$u", username), ("$h", hash), ("$s", salt), ("$c", createdAt), ("$a", isAdmin ? 1 : 0));
+        insert.ExecuteNonQuery();
+        return new UserRecord(id, username, hash, salt, isAdmin, false, createdAt);
+    }
+
+    /// <summary>管理员更新账号：禁用 / 启用、设为 / 取消管理员、重置密码。禁用或重置密码会吊销该用户全部令牌。</summary>
+    public UserRecord? UpdateUser(string userId, bool? disabled, bool? isAdmin, string? password)
+    {
+        lock (_gate)
+        {
+            UserRecord? existing = FindUserByIdLocked(userId);
+            if (existing is null)
+                return null;
+            bool newDisabled = disabled ?? existing.Disabled;
+            bool newAdmin = isAdmin ?? existing.IsAdmin;
+            string hash = existing.PasswordHash;
+            string salt = existing.PasswordSalt;
+            if (password is not null)
+                (hash, salt) = PasswordHasher.Hash(password);
+            using (SqliteCommand update = Command(null,
+                "UPDATE users SET disabled = $d, is_admin = $a, password_hash = $h, password_salt = $s WHERE id = $id",
+                ("$d", newDisabled ? 1 : 0), ("$a", newAdmin ? 1 : 0), ("$h", hash), ("$s", salt), ("$id", userId)))
+            {
+                update.ExecuteNonQuery();
+            }
+            if (newDisabled || password is not null)
+            {
+                using SqliteCommand revoke = Command(null, "DELETE FROM tokens WHERE user_id = $id", ("$id", userId));
+                revoke.ExecuteNonQuery();
+            }
+            return existing with { Disabled = newDisabled, IsAdmin = newAdmin, PasswordHash = hash, PasswordSalt = salt };
+        }
+    }
+
+    public bool DeleteUser(string userId)
+    {
+        lock (_gate)
+        {
+            using SqliteTransaction tx = _conn.BeginTransaction();
+            using (SqliteCommand tokens = Command(tx, "DELETE FROM tokens WHERE user_id = $id", ("$id", userId)))
+                tokens.ExecuteNonQuery();
+            using (SqliteCommand files = Command(tx,
+                "DELETE FROM files WHERE space_id IN (SELECT id FROM spaces WHERE user_id = $id)", ("$id", userId)))
+                files.ExecuteNonQuery();
+            using (SqliteCommand spaces = Command(tx, "DELETE FROM spaces WHERE user_id = $id", ("$id", userId)))
+                spaces.ExecuteNonQuery();
+            using (SqliteCommand user = Command(tx, "DELETE FROM users WHERE id = $id", ("$id", userId)))
+            {
+                if (user.ExecuteNonQuery() == 0)
+                {
+                    tx.Rollback();
+                    return false;
+                }
+            }
+            tx.Commit();
+            GcBlobsLocked();
+            return true;
+        }
+    }
+
+    public AdminOverview GetOverview()
+    {
+        lock (_gate)
+        {
+            AdminOverview overview = new();
+            using (SqliteCommand cmd = Command(null,
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM users),
+                    (SELECT COUNT(*) FROM users WHERE disabled = 0),
+                    (SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled = 0),
+                    (SELECT COUNT(*) FROM spaces),
+                    (SELECT COUNT(*) FROM files WHERE deleted = 0),
+                    (SELECT COALESCE(SUM(size), 0) FROM files WHERE deleted = 0)
+                """))
+            using (SqliteDataReader reader = cmd.ExecuteReader())
+            {
+                if (reader.Read())
+                {
+                    overview.UserCount = reader.GetInt32(0);
+                    overview.ActiveUserCount = reader.GetInt32(1);
+                    overview.AdminCount = reader.GetInt32(2);
+                    overview.SpaceCount = reader.GetInt32(3);
+                    overview.FileCount = reader.GetInt32(4);
+                    overview.StorageBytes = reader.GetInt64(5);
+                }
+            }
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(_blobDir, "*", SearchOption.AllDirectories))
+                {
+                    if (file.Contains(".tmp-", StringComparison.Ordinal))
+                        continue;
+                    overview.BlobCount++;
+                    overview.BlobBytes += new FileInfo(file).Length;
+                }
+            }
+            catch
+            {
+                // 统计失败不影响总览其余字段
+            }
+            return overview;
+        }
+    }
+
+    public List<AdminSpaceInfo>? ListUserSpaces(string userId)
+    {
+        lock (_gate)
+        {
+            if (FindUserByIdLocked(userId) is null)
+                return null;
+            using SqliteCommand cmd = Command(null,
+                """
+                SELECT s.id, s.name, s.rev, s.created_at,
+                       (SELECT COUNT(*) FROM files f WHERE f.space_id = s.id AND f.deleted = 0),
+                       (SELECT COALESCE(SUM(f.size), 0) FROM files f WHERE f.space_id = s.id AND f.deleted = 0),
+                       (SELECT MAX(f.updated_at) FROM files f WHERE f.space_id = s.id)
+                FROM spaces s
+                WHERE s.user_id = $uid
+                ORDER BY s.created_at, s.name
+                """,
+                ("$uid", userId));
+            using SqliteDataReader reader = cmd.ExecuteReader();
+            var list = new List<AdminSpaceInfo>();
+            while (reader.Read())
+            {
+                list.Add(new AdminSpaceInfo
+                {
+                    Id = reader.GetString(0),
+                    Name = reader.GetString(1),
+                    Rev = reader.GetInt64(2),
+                    CreatedAt = reader.GetString(3),
+                    FileCount = reader.GetInt32(4),
+                    StorageBytes = reader.GetInt64(5),
+                    UpdatedAt = reader.IsDBNull(6) ? null : reader.GetString(6),
+                });
+            }
+            return list;
+        }
+    }
+
+    public List<AdminFileInfo>? ListSpaceFiles(string spaceId)
+    {
+        lock (_gate)
+        {
+            using (SqliteCommand exists = Command(null, "SELECT 1 FROM spaces WHERE id = $id", ("$id", spaceId)))
+            {
+                if (exists.ExecuteScalar() is null)
+                    return null;
+            }
+            using SqliteCommand cmd = Command(null,
+                "SELECT path, hash, size, mtime_ms, rev, deleted, updated_at FROM files WHERE space_id = $sid ORDER BY deleted, path",
+                ("$sid", spaceId));
+            using SqliteDataReader reader = cmd.ExecuteReader();
+            var list = new List<AdminFileInfo>();
+            while (reader.Read())
+            {
+                list.Add(new AdminFileInfo
+                {
+                    Path = reader.GetString(0),
+                    Hash = reader.GetString(1),
+                    Size = reader.GetInt64(2),
+                    MtimeMs = reader.GetInt64(3),
+                    Rev = reader.GetInt64(4),
+                    Deleted = reader.GetInt64(5) != 0,
+                    UpdatedAt = reader.GetString(6),
+                });
+            }
+            return list;
+        }
+    }
+
+    public bool DeleteSpaceAsAdmin(string spaceId)
+    {
+        lock (_gate)
+        {
+            using (SqliteCommand files = Command(null, "DELETE FROM files WHERE space_id = $sid", ("$sid", spaceId)))
+                files.ExecuteNonQuery();
+            using SqliteCommand space = Command(null, "DELETE FROM spaces WHERE id = $sid", ("$sid", spaceId));
+            if (space.ExecuteNonQuery() == 0)
+                return false;
+            GcBlobsLocked();
+            return true;
+        }
+    }
+
+    // ------------------------------------------------------------------ 设置
+
+    public string? GetSetting(string key)
+    {
+        lock (_gate)
+        {
+            using SqliteCommand cmd = Command(null, "SELECT value FROM settings WHERE key = $k", ("$k", key));
+            return cmd.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetSetting(string key, string value)
+    {
+        lock (_gate)
+        {
+            using SqliteCommand cmd = Command(null,
+                "INSERT INTO settings (key, value) VALUES ($k, $v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                ("$k", key), ("$v", value));
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    public bool GetBoolSetting(string key, bool fallback)
+    {
+        string? value = GetSetting(key);
+        if (value is null)
+            return fallback;
+        return value is "1" or "true" or "True" or "TRUE";
+    }
+
+    private static string EscapeLike(string text) =>
+        text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
+    private UserRecord? FindUserByIdLocked(string userId)
+    {
+        using SqliteCommand cmd = Command(null,
+            "SELECT id, username, password_hash, password_salt, is_admin, disabled, created_at, last_login_at FROM users WHERE id = $id",
+            ("$id", userId));
+        using SqliteDataReader reader = cmd.ExecuteReader();
+        return reader.Read()
+            ? new UserRecord(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.GetInt64(4) != 0, reader.GetInt64(5) != 0, reader.GetString(6),
+                reader.IsDBNull(7) ? null : reader.GetString(7))
+            : null;
+    }
+
+    private AdminUserInfo? GetUserInfoLocked(string userId)
+    {
+        using SqliteCommand cmd = Command(null,
+            """
+            SELECT u.id, u.username, u.is_admin, u.disabled, u.created_at, u.last_login_at,
+                   (SELECT COUNT(*) FROM spaces s WHERE s.user_id = u.id),
+                   (SELECT COUNT(*) FROM files f JOIN spaces s ON s.id = f.space_id
+                    WHERE s.user_id = u.id AND f.deleted = 0),
+                   (SELECT COALESCE(SUM(f.size), 0) FROM files f JOIN spaces s ON s.id = f.space_id
+                    WHERE s.user_id = u.id AND f.deleted = 0)
+            FROM users u WHERE u.id = $id
+            """,
+            ("$id", userId));
+        using SqliteDataReader reader = cmd.ExecuteReader();
+        if (!reader.Read())
+            return null;
+        return new AdminUserInfo
+        {
+            Id = reader.GetString(0),
+            Username = reader.GetString(1),
+            IsAdmin = reader.GetInt64(2) != 0,
+            Disabled = reader.GetInt64(3) != 0,
+            CreatedAt = reader.GetString(4),
+            LastLoginAt = reader.IsDBNull(5) ? null : reader.GetString(5),
+            SpaceCount = reader.GetInt32(6),
+            FileCount = reader.GetInt32(7),
+            StorageBytes = reader.GetInt64(8),
+        };
+    }
+
+    /// <summary>删除不再被任何未删除文件引用的 blob 内容（删除用户 / 空间后回收磁盘）。</summary>
+    private void GcBlobsLocked()
+    {
+        try
+        {
+            var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (SqliteCommand cmd = Command(null, "SELECT DISTINCT hash FROM files WHERE deleted = 0"))
+            using (SqliteDataReader reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                    referenced.Add(reader.GetString(0));
+            }
+            foreach (string file in Directory.EnumerateFiles(_blobDir, "*", SearchOption.AllDirectories))
+            {
+                if (file.Contains(".tmp-", StringComparison.Ordinal))
+                    continue;
+                string name = Path.GetFileName(file);
+                if (!referenced.Contains(name))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+            }
+        }
+        catch
+        {
+            // 清理失败不影响主流程
         }
     }
 

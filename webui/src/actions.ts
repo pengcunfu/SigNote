@@ -206,13 +206,56 @@ export async function autoCheckForUpdates(): Promise<void> {
   }
 }
 
+/** 打开登录界面。 */
+export function openAuthDialog(): void {
+  const ui = useUiStore()
+  ui.profileVisible = false
+  ui.authVisible = true
+}
+
+/** 打开个人信息页面；未登录时改为打开登录界面。 */
+export function openProfileDialog(): void {
+  const ui = useUiStore()
+  const sync = useSyncStore()
+  if (!sync.status.loggedIn) {
+    openAuthDialog()
+    return
+  }
+  ui.authVisible = false
+  ui.profileVisible = true
+}
+
+/** 确认后退出登录。 */
+export async function logoutAccount(): Promise<void> {
+  const ui = useUiStore()
+  const sync = useSyncStore()
+  const ok = await ui.confirm({
+    title: '退出登录',
+    message: '退出后云端备份将停止，本地笔记不受影响。确定要退出登录吗？',
+    confirmText: '退出登录',
+    danger: true,
+  })
+  if (!ok) return
+  try {
+    await sync.logout()
+    ui.profileVisible = false
+    ui.toast('已退出登录', 'success')
+  } catch (error) {
+    ui.toast(`退出登录失败：${error instanceof Error ? error.message : String(error)}`, 'error', 3200)
+  }
+}
+
 /** 立即同步当前工作区并弹出结果提示；下载或删除了本地文件时刷新文件树。 */
 export async function syncNowWithToast(): Promise<void> {
   const sync = useSyncStore()
   const ui = useUiStore()
   const workspace = useWorkspaceStore()
-  if (!sync.status.loggedIn || !sync.status.bound) {
-    ui.settingsVisible = true
+  if (!sync.status.loggedIn) {
+    openAuthDialog()
+    return
+  }
+  if (!sync.status.bound) {
+    openProfileDialog()
     return
   }
   try {
@@ -223,11 +266,11 @@ export async function syncNowWithToast(): Promise<void> {
     if (summary.deletedLocal) parts.push(`本地删除 ${summary.deletedLocal}`)
     if (summary.deletedRemote) parts.push(`远端删除 ${summary.deletedRemote}`)
     if (summary.conflicts) parts.push(`冲突 ${summary.conflicts}`)
-    ui.toast(parts.length ? `同步完成：${parts.join('，')}` : '同步完成，已是最新', 'success', 2600)
+    ui.toast(parts.length ? `备份完成：${parts.join('，')}` : '备份完成，已是最新', 'success', 2600)
     if (summary.downloaded || summary.deletedLocal || summary.conflicts) {
       await workspace.refreshAll()
     }
   } catch (error) {
-    ui.toast(`同步失败：${error instanceof Error ? error.message : String(error)}`, 'error', 3200)
+    ui.toast(`备份失败：${error instanceof Error ? error.message : String(error)}`, 'error', 3200)
   }
 }

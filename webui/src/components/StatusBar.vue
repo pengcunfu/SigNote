@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { syncNowWithToast } from '@/actions'
+import { openAuthDialog, openProfileDialog, syncNowWithToast } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
@@ -16,24 +16,28 @@ const sync = useSyncStore()
 const tab = computed(() => tabs.activeTab)
 
 const syncLabel = computed(() => {
-  if (sync.status.syncing) return '同步中…'
-  if (!sync.status.loggedIn || !sync.status.bound) return '同步'
-  if (sync.status.lastError) return '同步失败'
-  return '已同步'
+  if (sync.status.syncing) return '备份中…'
+  if (!sync.status.loggedIn || !sync.status.bound) return '云端备份'
+  if (sync.status.lastError) return '备份失败'
+  return '已备份'
 })
 
 const syncTitle = computed(() => {
-  if (!sync.status.loggedIn) return '点击设置同步账号'
-  if (!sync.status.bound) return '当前文件夹尚未绑定同步空间，点击设置'
-  if (sync.status.lastError) return `上次同步失败：${sync.status.lastError}`
-  if (sync.status.syncing) return '正在同步…'
+  if (!sync.status.loggedIn) return '点击登录云端备份账号'
+  if (!sync.status.bound) return '当前文件夹尚未绑定备份空间，点击设置'
+  if (sync.status.lastError) return `上次备份失败：${sync.status.lastError}`
+  if (sync.status.syncing) return '正在备份…'
   const time = sync.status.lastSyncAt ? new Date(sync.status.lastSyncAt).toLocaleString() : ''
-  return `同步空间：${sync.status.spaceName || sync.status.spaceId}${time ? `（上次同步 ${time}）` : ''}，点击立即同步`
+  return `备份空间：${sync.status.spaceName || sync.status.spaceId}${time ? `（上次备份 ${time}）` : ''}，点击立即备份`
 })
 
 function handleSyncClick(): void {
-  if (!sync.status.loggedIn || !sync.status.bound) {
-    ui.settingsVisible = true
+  if (!sync.status.loggedIn) {
+    openAuthDialog()
+    return
+  }
+  if (!sync.status.bound) {
+    openProfileDialog()
     return
   }
   void syncNowWithToast()

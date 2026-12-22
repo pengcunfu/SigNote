@@ -31,6 +31,8 @@ import DialogHost from '@/components/DialogHost.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
+import AuthDialog from '@/components/AuthDialog.vue'
+import ProfileDialog from '@/components/ProfileDialog.vue'
 import UpdateOverlay from '@/components/UpdateOverlay.vue'
 
 const app = useAppStore()
@@ -156,7 +158,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 function onKeyDown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
-    if (ui.settingsVisible) ui.settingsVisible = false
+    if (ui.dialog) return
+    if (ui.authVisible) ui.authVisible = false
+    else if (ui.profileVisible) ui.profileVisible = false
+    else if (ui.settingsVisible) ui.settingsVisible = false
     return
   }
   const mod = event.ctrlKey || event.metaKey
@@ -283,6 +288,8 @@ onBeforeUnmount(() => {
     <StatusBar />
     <QuickOpen v-if="ui.quickOpenVisible" />
     <SettingsDialog />
+    <AuthDialog />
+    <ProfileDialog />
     <DialogHost />
     <ContextMenu />
     <ToastHost />

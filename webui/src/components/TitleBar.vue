@@ -6,9 +6,12 @@ import {
   checkForUpdatesInteractive,
   insertImagePrompt,
   insertLinkPrompt,
+  logoutAccount,
+  openAuthDialog,
   openFileDialog,
   openFind,
   openFolderDialog,
+  openProfileDialog,
   openSearchPanel,
   runEditorCommand,
   showAbout,
@@ -51,6 +54,26 @@ const hasTab = computed(() => !!tabs.activeTab)
 const isSource = computed(() => tabs.activeTab?.mode === 'source')
 const canSync = computed(() => sync.status.loggedIn && sync.status.bound)
 
+const accountItems = computed<MenuItem[]>(() => {
+  if (!sync.status.loggedIn) {
+    return [
+      { label: '登录云端备份…', action: () => openAuthDialog() },
+      { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
+    ]
+  }
+  return [
+    { label: '个人信息…', action: () => openProfileDialog() },
+    { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
+    {
+      label: sync.status.syncing ? '正在备份…' : '立即备份',
+      disabled: !canSync.value || sync.status.syncing,
+      action: () => void syncNowWithToast(),
+    },
+    { separator: true },
+    { label: '退出登录', danger: true, action: () => void logoutAccount() },
+  ]
+})
+
 const menus = computed<MenuDef[]>(() => [
   {
     id: 'file',
@@ -68,11 +91,11 @@ const menus = computed<MenuDef[]>(() => [
       { label: '关闭文件夹', disabled: !hasWorkspace.value, action: () => void workspace.closeWorkspace() },
       { separator: true },
       {
-        label: sync.status.syncing ? '正在同步…' : '立即同步',
+        label: sync.status.syncing ? '正在备份…' : '立即备份',
         disabled: !canSync.value || sync.status.syncing,
         action: () => void syncNowWithToast(),
       },
-      { label: '同步设置…', action: () => (ui.settingsVisible = true) },
+      { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
       { separator: true },
       { label: '设置…', shortcut: 'Ctrl+,', action: () => (ui.settingsVisible = true) },
       { label: '退出', action: () => void rpc.invoke('window.close') },
@@ -142,6 +165,11 @@ const menus = computed<MenuDef[]>(() => [
       { label: '缩小字号', shortcut: 'Ctrl+-', action: () => adjustFontSize(-1) },
       { label: '重置字号', shortcut: 'Ctrl+0', action: () => adjustFontSize(0) },
     ],
+  },
+  {
+    id: 'account',
+    label: '账号',
+    items: accountItems.value,
   },
   {
     id: 'help',
@@ -243,6 +271,21 @@ function close(): void {
       </div>
     </nav>
     <div class="spacer" />
+    <button
+      class="account-chip titlebar-interactive"
+      :class="{ on: sync.status.loggedIn }"
+      :title="sync.status.loggedIn ? '查看个人信息' : '登录云端备份账号'"
+      @mousedown.prevent
+      @click="sync.status.loggedIn ? openProfileDialog() : openAuthDialog()"
+    >
+      <span class="account-avatar">
+        <svg width="12" height="12" viewBox="0 0 16 16">
+          <circle cx="8" cy="5.4" r="2.8" fill="none" stroke="currentColor" stroke-width="1.3" />
+          <path d="M2.6 14c.5-2.6 2.7-4 5.4-4s4.9 1.4 5.4 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+        </svg>
+      </span>
+      <span class="account-name ellipsis">{{ sync.status.loggedIn ? sync.status.username : '登录' }}</span>
+    </button>
     <div class="win-buttons titlebar-interactive">
       <button class="win-btn" title="最小化" @click="minimize">
         <svg width="10" height="10" viewBox="0 0 10 10"><path d="M0 5h10" stroke="currentColor" stroke-width="1.2" /></svg>
@@ -379,6 +422,44 @@ function close(): void {
 .spacer {
   flex: 1;
   height: 100%;
+}
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  max-width: 170px;
+  padding: 0 9px 0 4px;
+  margin-right: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  flex: none;
+}
+.account-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+.account-chip.on {
+  color: var(--text);
+}
+.account-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--bg-active);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.account-chip.on .account-avatar {
+  background: var(--accent);
+  color: #fff;
+}
+.account-name {
+  min-width: 0;
 }
 .win-buttons {
   display: flex;

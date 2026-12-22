@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { syncNowWithToast } from '@/actions'
+import { logoutAccount, openAuthDialog, openProfileDialog, syncNowWithToast } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
 import { useUiStore } from '@/stores/ui'
@@ -13,12 +13,8 @@ const sync = useSyncStore()
 const update = useUpdateStore()
 const workspace = useWorkspaceStore()
 
-const serverUrl = ref('')
-const username = ref('')
-const password = ref('')
 const spaceName = ref('')
 const selectedSpaceId = ref('')
-const authBusy = ref(false)
 const syncBusy = ref(false)
 const message = ref('')
 const messageKind = ref<'error' | 'info'>('error')
@@ -62,8 +58,6 @@ watch(
     message.value = ''
     void update.refreshInfo()
     void sync.refresh().then(() => {
-      if (!serverUrl.value) serverUrl.value = sync.status.serverUrl
-      if (!username.value) username.value = sync.status.username
       if (sync.status.loggedIn) void loadSpacesSafe()
     })
   },
@@ -73,8 +67,6 @@ watch(
   () => sync.status.loggedIn,
   (loggedIn) => {
     if (!loggedIn) return
-    if (sync.status.serverUrl) serverUrl.value = sync.status.serverUrl
-    if (sync.status.username) username.value = sync.status.username
     void loadSpacesSafe()
   },
 )
@@ -85,32 +77,6 @@ watch(
     if (bound && sync.status.spaceId) selectedSpaceId.value = sync.status.spaceId
   },
 )
-
-async function submitAuth(register: boolean): Promise<void> {
-  if (authBusy.value) return
-  authBusy.value = true
-  message.value = ''
-  try {
-    await sync.login(serverUrl.value.trim(), username.value.trim(), password.value, register)
-    password.value = ''
-    setMessage(register ? '注册成功，已登录' : '登录成功', 'info')
-  } catch (error) {
-    setMessage(errorText(error), 'error')
-  } finally {
-    authBusy.value = false
-  }
-}
-
-async function handleLogout(): Promise<void> {
-  try {
-    await sync.logout()
-    selectedSpaceId.value = ''
-    spaceName.value = ''
-    message.value = ''
-  } catch (error) {
-    setMessage(errorText(error), 'error')
-  }
-}
 
 async function handleCreateSpace(): Promise<void> {
   const name = spaceName.value.trim()
@@ -131,6 +97,20 @@ async function handleBind(): Promise<void> {
   if (!space) return
   message.value = ''
   try {
+    await sync.bindSpace(space)
+    await syncNowWithToast()
+  } catch (error) {
+    setMessage(errorText(error), 'error')
+  }
+}
+
+async function handleQuickBackup(): Promise<void> {
+  const ws = workspace.workspace
+  if (!ws) return
+  message.value = ''
+  try {
+    const space = await sync.createSpace(ws.name?.trim() || '我的笔记')
+    selectedSpaceId.value = space.id
     await sync.bindSpace(space)
     await syncNowWithToast()
   } catch (error) {
@@ -204,8 +184,8 @@ async function handleRollback(): Promise<void> {
 }
 
 const syncStatusText = computed(() => {
-  if (sync.status.syncing) return '正在同步…'
-  if (sync.status.lastError) return `上次同步失败：${sync.status.lastError}`
+  if (sync.status.syncing) return '正在备份…'
+  if (sync.status.lastError) return `上次备份失败：${sync.status.lastError}`
   if (sync.status.lastSyncAt) {
     const summary = sync.status.lastSummary
     const time = new Date(sync.status.lastSyncAt).toLocaleString()
@@ -215,9 +195,9 @@ const syncStatusText = computed(() => {
     if (summary?.deletedLocal) parts.push(`本地删除 ${summary.deletedLocal}`)
     if (summary?.deletedRemote) parts.push(`远端删除 ${summary.deletedRemote}`)
     if (summary?.conflicts) parts.push(`冲突 ${summary.conflicts}`)
-    return parts.length ? `上次同步：${time}（${parts.join('，')}）` : `上次同步：${time}`
+    return parts.length ? `上次备份：${time}（${parts.join('，')}）` : `上次备份：${time}`
   }
-  return '尚未同步'
+  return '尚未备份'
 })
 </script>
 
@@ -285,50 +265,39 @@ const syncStatusText = computed(() => {
           </div>
         </div>
 
-        <div class="setting-group-title">同步</div>
+        <div class="setting-group-title">云端备份</div>
 
         <template v-if="!sync.status.loggedIn">
-          <div class="sync-form">
-            <div class="sync-field">
-              <label for="sync-server">服务器地址</label>
-              <input id="sync-server" v-model="serverUrl" class="sync-input" placeholder="http://localhost:5180" @keydown.enter="submitAuth(false)" />
-            </div>
-            <div class="sync-field">
-              <label for="sync-user">用户名</label>
-              <input id="sync-user" v-model="username" class="sync-input" placeholder="3-32 位字母、数字、下划线、短横线或点" @keydown.enter="submitAuth(false)" />
-            </div>
-            <div class="sync-field">
-              <label for="sync-pass">密码</label>
-              <input id="sync-pass" v-model="password" class="sync-input" type="password" placeholder="至少 6 位" @keydown.enter="submitAuth(false)" />
-            </div>
-            <div class="sync-actions">
-              <button class="btn primary small" :disabled="authBusy" @click="submitAuth(false)">登录</button>
-              <button class="btn small" :disabled="authBusy" @click="submitAuth(true)">注册并登录</button>
-            </div>
+          <div class="sync-hint">登录账号后即可把当前文件夹备份到云端，多台设备绑定同一备份空间即可互相同步。</div>
+          <div class="sync-actions">
+            <button class="btn primary small" @click="openAuthDialog()">登录 / 注册账号…</button>
           </div>
         </template>
 
         <template v-else>
           <div class="setting-row">
             <span class="setting-label">账号 <em>{{ sync.status.username }} @ {{ sync.status.serverUrl }}</em></span>
-            <button class="btn small" @click="handleLogout">退出登录</button>
+            <div class="sync-inline">
+              <button class="btn small" @click="openProfileDialog()">个人信息</button>
+              <button class="btn small" @click="logoutAccount()">退出登录</button>
+            </div>
           </div>
 
           <template v-if="workspace.workspace">
             <div class="setting-row">
-              <span class="setting-label">同步空间</span>
+              <span class="setting-label">备份空间</span>
               <div class="sync-inline">
                 <select v-model="selectedSpaceId" class="sync-select" :disabled="sync.loadingSpaces">
-                  <option value="" disabled>选择同步空间</option>
+                  <option value="" disabled>选择备份空间</option>
                   <option v-for="space in sync.spaces" :key="space.id" :value="space.id">
                     {{ space.name }}（{{ space.fileCount }} 个文件）
                   </option>
                 </select>
-                <button class="btn small" :disabled="!selectedSpaceId || sync.status.bound" @click="handleBind">绑定</button>
+                <button class="btn small" :disabled="!selectedSpaceId || sync.status.bound" @click="handleBind">绑定并备份</button>
               </div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">新建同步空间</span>
+              <span class="setting-label">新建备份空间</span>
               <div class="sync-inline">
                 <input v-model="spaceName" class="sync-input compact" placeholder="空间名称" @keydown.enter="handleCreateSpace" />
                 <button class="btn small" :disabled="!spaceName.trim()" @click="handleCreateSpace">创建</button>
@@ -342,21 +311,25 @@ const syncStatusText = computed(() => {
               </span>
               <span v-else class="sync-state muted">未绑定</span>
             </div>
+            <div v-if="!sync.status.bound && sync.spaces.length === 0" class="setting-row">
+              <span class="setting-label">一键开启 <em>自动创建备份空间并绑定当前文件夹</em></span>
+              <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前文件夹</button>
+            </div>
             <div class="setting-row">
-              <span class="setting-label">自动同步 <em>保存后自动上传，打开文件夹时自动拉取</em></span>
+              <span class="setting-label">自动备份 <em>保存后自动上传，打开文件夹时自动拉取</em></span>
               <label class="switch">
                 <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
                 <span class="switch-track" />
               </label>
             </div>
             <div class="setting-row">
-              <span class="setting-label">立即同步</span>
+              <span class="setting-label">立即备份</span>
               <button class="btn small primary" :disabled="!sync.status.bound || sync.status.syncing" @click="handleSyncNow">
-                {{ sync.status.syncing ? '同步中…' : '立即同步' }}
+                {{ sync.status.syncing ? '备份中…' : '立即备份' }}
               </button>
             </div>
           </template>
-          <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定同步空间。</div>
+          <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定云端备份空间。</div>
 
           <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
         </template>
@@ -589,7 +562,7 @@ const syncStatusText = computed(() => {
 .sync-actions {
   display: flex;
   gap: 8px;
-  padding-left: 82px;
+  padding-top: 8px;
 }
 .sync-state {
   font-size: 12.5px;

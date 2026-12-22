@@ -15,4 +15,8 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Admin\admin.html" LogicalName="SigNote.Server.Admin.admin.html" />
+  </ItemGroup>
+
 </Project>

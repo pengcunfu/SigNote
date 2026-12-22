@@ -34,6 +34,15 @@ public sealed class SyncService : IDisposable
         _client = client ?? new SyncClient();
     }
 
+    /// <summary>由 .env / 环境变量配置的云端备份服务器地址（SIGNOTE_SYNC_SERVER_URL，兼容 SIGNOTE_SERVER_URL）。</summary>
+    public static string GetConfiguredServerUrl()
+    {
+        string? url = Environment.GetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL");
+        if (string.IsNullOrWhiteSpace(url))
+            url = Environment.GetEnvironmentVariable("SIGNOTE_SERVER_URL");
+        return (url ?? "").Trim();
+    }
+
     public SyncStatus GetStatus(string? workspaceId)
     {
         SyncConfig config = _store.Get();
@@ -43,6 +52,7 @@ public sealed class SyncService : IDisposable
             WorkspaceId = workspaceId,
             LoggedIn = !string.IsNullOrEmpty(config.Token),
             ServerUrl = config.ServerUrl,
+            ConfiguredServerUrl = GetConfiguredServerUrl(),
             Username = config.Username,
             AutoSync = config.AutoSync,
             Bound = binding is not null && !string.IsNullOrEmpty(binding.SpaceId),
@@ -67,7 +77,10 @@ public sealed class SyncService : IDisposable
     private async Task<SyncAuthResult> AuthenticateAsync(
         string serverUrl, string username, string password, bool register, CancellationToken ct)
     {
-        string normalized = SyncClient.NormalizeServerUrl(serverUrl);
+        string rawUrl = string.IsNullOrWhiteSpace(serverUrl) ? GetConfiguredServerUrl() : serverUrl;
+        if (string.IsNullOrWhiteSpace(rawUrl))
+            throw new SyncApiException("invalid_url", "未配置服务器地址，请在 .env 中设置 SIGNOTE_SYNC_SERVER_URL");
+        string normalized = SyncClient.NormalizeServerUrl(rawUrl);
         username = (username ?? "").Trim();
         if (username.Length == 0)
             throw new SyncApiException("invalid_username", "请输入用户名");

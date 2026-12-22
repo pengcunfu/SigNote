@@ -35,6 +35,8 @@ export const useUiStore = defineStore('ui', () => {
   const dialog = ref<DialogRequest | null>(null)
   const quickOpenVisible = ref(false)
   const settingsVisible = ref(false)
+  const authVisible = ref(false)
+  const profileVisible = ref(false)
   const sidebarTab = ref<SidebarTab>('files')
   /** 每次自增让搜索面板聚焦输入框 */
   const searchFocusTick = ref(0)
@@ -111,6 +113,8 @@ export const useUiStore = defineStore('ui', () => {
     dialog,
     quickOpenVisible,
     settingsVisible,
+    authVisible,
+    profileVisible,
     sidebarTab,
     searchFocusTick,
     findFocusTick,

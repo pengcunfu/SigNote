@@ -12,6 +12,7 @@ webui/dist/
 # User / runtime data
 *.user
 *.suo
+.env
 
 # Logs & temp
 *.log

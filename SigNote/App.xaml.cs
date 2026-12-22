@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using SigNote.Core;
+using SigNote.Core.Configuration;
 using SigNote.Core.Services;
 using SigNote.Host.WebShell;
 
@@ -12,6 +13,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DotEnv.Load();
         CoreServices.Initialize();
         DispatcherUnhandledException += OnUnhandledException;
 

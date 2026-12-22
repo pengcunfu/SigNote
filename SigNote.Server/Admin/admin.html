@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SigNote 管理后台</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #ffffff;
+    --border: #e3e6eb;
+    --border-strong: #cfd4dc;
+    --text: #1f2329;
+    --muted: #6b7280;
+    --faint: #9aa1ab;
+    --accent: #2f6fed;
+    --accent-soft: #eaf1ff;
+    --danger: #d93025;
+    --danger-soft: #fdecea;
+    --success: #188038;
+    --success-soft: #e6f4ea;
+    --warning: #b06000;
+    --warning-soft: #fff4e0;
+    --shadow: 0 8px 28px rgba(16, 24, 40, 0.08);
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a;
+      --panel: #1d2024;
+      --border: #2c3036;
+      --border-strong: #3b4149;
+      --text: #e6e8eb;
+      --muted: #9aa1ab;
+      --faint: #6f7782;
+      --accent: #6b9bff;
+      --accent-soft: #1e2a44;
+      --danger: #ff6b60;
+      --danger-soft: #3a1f1d;
+      --success: #5bb974;
+      --success-soft: #1c2f22;
+      --warning: #f0a04b;
+      --warning-soft: #33270f;
+      --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  [hidden] { display: none !important; }
+  .brand { font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+  .brand span { color: var(--muted); font-weight: 500; font-size: 13px; margin-left: 6px; }
+  .muted { color: var(--muted); font-size: 12.5px; margin: 2px 0 0; }
+  .error { color: var(--danger); font-size: 12.5px; min-height: 18px; margin-top: 8px; }
+  .btn {
+    border: 1px solid var(--border-strong);
+    background: var(--panel);
+    color: var(--text);
+    border-radius: 7px;
+    padding: 6px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.danger { color: var(--danger); border-color: var(--border-strong); }
+  .btn.danger:hover { border-color: var(--danger); background: var(--danger-soft); }
+  .btn.ghost { background: transparent; }
+  .btn.small { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+  .btn.block { width: 100%; padding: 9px; font-size: 14px; }
+  .input {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 7px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    width: 100%;
+  }
+  .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  /* login */
+  .login-wrap {
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .login-card {
+    width: 380px;
+    max-width: 100%;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    padding: 28px 26px 24px;
+  }
+  .login-card .brand { font-size: 20px; margin-bottom: 4px; }
+  .login-card .brand span { font-size: 13px; }
+  .login-card .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 20px; }
+  .login-card label { display: block; margin-bottom: 14px; font-size: 12.5px; color: var(--muted); }
+  .login-card label .input { margin-top: 5px; height: 36px; font-size: 14px; }
+
+  /* app */
+  .topbar {
+    height: 52px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .top-right { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+  .main { max-width: 1180px; margin: 0 auto; padding: 20px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+  .banner { padding: 10px 14px; border-radius: 8px; font-size: 13px; }
+  .banner.error { background: var(--danger-soft); color: var(--danger); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .stat {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .stat .label { font-size: 12px; color: var(--muted); }
+  .stat .value { font-size: 22px; font-weight: 650; margin-top: 4px; letter-spacing: 0.2px; }
+  .stat .sub { font-size: 11.5px; color: var(--faint); margin-top: 2px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .toolbar { display: flex; align-items: center; gap: 8px; }
+  .toolbar .input { width: 200px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--accent-soft); }
+  .empty { padding: 24px; text-align: center; color: var(--faint); }
+  .badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .badge.admin { background: var(--accent-soft); color: var(--accent); }
+  .badge.ok { background: var(--success-soft); color: var(--success); }
+  .badge.off { background: var(--danger-soft); color: var(--danger); }
+  .badge.warn { background: var(--warning-soft); color: var(--warning); }
+  .badge.neutral { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+  .actions { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .nowrap { white-space: nowrap; }
+  .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 4px; }
+  .switch { position: relative; display: inline-flex; cursor: pointer; flex: none; }
+  .switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .switch .track {
+    width: 38px; height: 21px; border-radius: 11px; background: var(--border-strong);
+    position: relative; transition: background 0.15s;
+  }
+  .switch .track::after {
+    content: ""; position: absolute; left: 2px; top: 2px; width: 17px; height: 17px;
+    border-radius: 50%; background: #fff; transition: transform 0.15s; box-shadow: 0 1px 2px rgba(0,0,0,.25);
+  }
+  .switch input:checked + .track { background: var(--accent); }
+  .switch input:checked + .track::after { transform: translateX(17px); }
+  .switch input:disabled + .track { opacity: 0.5; }
+  .detail-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .detail-title h2 { margin: 0; font-size: 15px; }
+  .subhead { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .nested { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+
+  /* modal */
+  .modal-mask {
+    position: fixed; inset: 0; background: rgba(16, 24, 40, 0.45);
+    display: flex; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+  }
+  .modal {
+    width: 400px; max-width: 100%; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: var(--shadow); padding: 20px 22px 18px;
+  }
+  .modal h3 { margin: 0 0 14px; font-size: 15px; }
+  .modal label { display: block; margin-bottom: 12px; font-size: 12.5px; color: var(--muted); }
+  .modal label .input { margin-top: 5px; }
+  .modal .check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; margin-bottom: 4px; }
+  .modal .check input { width: 15px; height: 15px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 200;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: var(--shadow); padding: 10px 14px; font-size: 13px; max-width: 360px;
+  }
+  .toast.error { border-color: var(--danger); color: var(--danger); }
+  .toast.ok { border-color: var(--success); color: var(--success); }
+  @media (max-width: 720px) {
+    .topbar { padding: 0 14px; }
+    .main { padding: 14px 12px 40px; }
+    .toolbar .input { width: 140px; }
+  }
+</style>
+</head>
+<body>
+<div id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card">
+    <div class="brand">SigNote <span>管理后台</span></div>
+    <p class="sub">使用管理员账号登录，管理用户与云端备份空间。</p>
+    <label>用户名
+      <input id="loginUser" class="input" autocomplete="username" required />
+    </label>
+    <label>密码
+      <input id="loginPass" class="input" type="password" autocomplete="current-password" required />
+    </label>
+    <button class="btn primary block" type="submit" id="loginBtn">登录</button>
+    <div id="loginError" class="error"></div>
+  </form>
+</div>
+
+<div id="appView" hidden>
+  <header class="topbar">
+    <div class="brand">SigNote <span>管理后台</span></div>
+    <div class="top-right">
+      <span id="meLabel"></span>
+      <button class="btn ghost small" id="refreshBtn">刷新</button>
+      <button class="btn ghost small" id="logoutBtn">退出登录</button>
+    </div>
+  </header>
+  <main class="main">
+    <div id="globalError" class="banner error" hidden></div>
+    <section class="stats" id="stats"></section>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>用户管理</h2>
+          <p class="muted">管理可登录客户端的账号，查看每个用户的云端备份空间与文件。</p>
+        </div>
+        <div class="toolbar">
+          <input id="searchInput" class="input" placeholder="搜索用户名" />
+          <button class="btn primary" id="newUserBtn">新建用户</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>用户名</th>
+              <th>角色</th>
+              <th>状态</th>
+              <th>备份空间</th>
+              <th>文件数</th>
+              <th>占用</th>
+              <th>创建时间</th>
+              <th>最近登录</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="userRows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card" id="userDetail" hidden></section>
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>服务器设置</h2>
+          <p class="muted">注册开关即时生效，也可通过环境变量 SIGNOTE_SERVER_ALLOW_REGISTRATION 强制关闭。</p>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div>
+          <strong>开放注册</strong>
+          <p class="muted" id="regHint">关闭后客户端无法自行注册，只能由管理员在后台创建账号。</p>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="regToggle" />
+          <span class="track"></span>
+        </label>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const TOKEN_KEY = 'signote.admin.token';
+  const state = {
+    token: sessionStorage.getItem(TOKEN_KEY) || '',
+    me: null,
+    overview: null,
+    users: [],
+    query: '',
+    selectedUserId: null,
+    spaces: [],
+    openSpaceId: null,
+    files: [],
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const loginView = $('loginView');
+  const appView = $('appView');
+  const modalRoot = $('modalRoot');
+  let toastTimer = 0;
+
+  function esc(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return n + ' B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let value = n / 1024;
+    let index = 0;
+    while (value >= 1024 && index < units.length - 1) {
+      value /= 1024;
+      index++;
+    }
+    return value.toFixed(value >= 10 ? 0 : 1) + ' ' + units[index];
+  }
+
+  function formatTime(iso) {
+    if (!iso) return '—';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return esc(iso);
+    return date.toLocaleString('zh-CN', { hour12: false });
+  }
+
+  function showToast(message, kind) {
+    const toast = $('toast');
+    toast.textContent = message;
+    toast.className = 'toast' + (kind ? ' ' + kind : '');
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+  }
+
+  function showGlobalError(message) {
+    const box = $('globalError');
+    if (!message) {
+      box.hidden = true;
+      box.textContent = '';
+      return;
+    }
+    box.textContent = message;
+    box.hidden = false;
+  }
+
+  async function api(path, options) {
+    const opts = Object.assign({ method: 'GET', headers: {} }, options || {});
+    opts.headers = Object.assign({}, opts.headers);
+    if (state.token) opts.headers['Authorization'] = 'Bearer ' + state.token;
+    if (opts.body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(opts.body);
+    }
+    let response;
+    try {
+      response = await fetch(path, opts);
+    } catch (error) {
+      throw new Error('无法连接服务器：' + (error && error.message ? error.message : error));
+    }
+    let data = null;
+    const text = await response.text();
+    if (text) {
+      try { data = JSON.parse(text); } catch (_) { data = null; }
+    }
+    if (!response.ok) {
+      const message = data && data.error && data.error.message
+        ? data.error.message
+        : '请求失败（' + response.status + '）';
+      const code = data && data.error && data.error.code ? data.error.code : '';
+      if (response.status === 401 && path !== '/api/auth/login' && path !== '/api/admin/login') {
+        clearSession();
+        showLogin('登录已失效，请重新登录');
+      }
+      const error = new Error(message);
+      error.code = code;
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+
+  function clearSession() {
+    state.token = '';
+    state.me = null;
+    sessionStorage.removeItem(TOKEN_KEY);
+  }
+
+  function showLogin(message) {
+    appView.hidden = true;
+    loginView.hidden = false;
+    $('loginError').textContent = message || '';
+    $('loginBtn').disabled = false;
+    $('loginBtn').textContent = '登录';
+  }
+
+  async function showApp() {
+    loginView.hidden = true;
+    appView.hidden = false;
+    $('meLabel').textContent = state.me ? state.me.username : '';
+    await refreshAll();
+  }
+
+  async function refreshAll() {
+    showGlobalError('');
+    try {
+      await Promise.all([loadOverview(), loadUsers()]);
+      if (state.selectedUserId) await loadUserDetail(state.selectedUserId, true);
+    } catch (error) {
+      showGlobalError(error.message);
+    }
+  }
+
+  async function loadOverview() {
+    const overview = await api('/api/admin/overview');
+    state.overview = overview;
+    renderStats();
+    renderSettings();
+  }
+
+  function renderStats() {
+    const o = state.overview;
+    if (!o) return;
+    const registration = o.allowRegistration
+      ? '<span class="badge ok">开放</span>'
+      : '<span class="badge off">已关闭</span>';
+    $('stats').innerHTML = [
+      '<div class="stat"><div class="label">用户总数</div><div class="value">' + esc(o.userCount) + '</div>' +
+        '<div class="sub">启用 ' + esc(o.activeUserCount) + ' · 管理员 ' + esc(o.adminCount) + '</div></div>',
+      '<div class="stat"><div class="label">备份空间</div><div class="value">' + esc(o.spaceCount) + '</div>' +
+        '<div class="sub">云端同步空间总数</div></div>',
+      '<div class="stat"><div class="label">备份文件</div><div class="value">' + esc(o.fileCount) + '</div>' +
+        '<div class="sub">未删除文件数</div></div>',
+      '<div class="stat"><div class="label">存储占用</div><div class="value">' + esc(formatBytes(o.storageBytes)) + '</div>' +
+        '<div class="sub">去重内容 ' + esc(formatBytes(o.blobBytes)) + ' · ' + esc(o.blobCount) + ' 个对象</div></div>',
+      '<div class="stat"><div class="label">开放注册</div><div class="value" style="font-size:16px;padding-top:5px">' + registration + '</div>' +
+        '<div class="sub">服务端 v' + esc(o.version) + '</div></div>',
+    ].join('');
+  }
+
+  function renderSettings() {
+    const o = state.overview;
+    if (!o) return;
+    const toggle = $('regToggle');
+    toggle.checked = !!o.allowRegistration;
+    toggle.disabled = !!o.registrationLocked;
+    $('regHint').textContent = o.registrationLocked
+      ? '已通过环境变量 SIGNOTE_SERVER_ALLOW_REGISTRATION 强制关闭注册，后台无法开启。'
+      : '关闭后客户端无法自行注册，只能由管理员在后台创建账号。';
+  }
+
+  async function loadUsers() {
+    const query = state.query ? '?query=' + encodeURIComponent(state.query) : '';
+    const result = await api('/api/admin/users' + query);
+    state.users = result.items || [];
+    renderUsers();
+  }
+
+  function renderUsers() {
+    const rows = state.users.map((user) => {
+      const isSelf = state.me && state.me.id === user.id;
+      const role = user.isAdmin
+        ? '<span class="badge admin">管理员</span>'
+        : '<span class="badge neutral">普通用户</span>';
+      const status = user.disabled
+        ? '<span class="badge off">已禁用</span>'
+        : '<span class="badge ok">正常</span>';
+      return '<tr>' +
+        '<td><strong>' + esc(user.username) + '</strong>' + (isSelf ? ' <span class="badge neutral">当前</span>' : '') + '</td>' +
+        '<td>' + role + '</td>' +
+        '<td>' + status + '</td>' +
+        '<td>' + esc(user.spaceCount) + '</td>' +
+        '<td>' + esc(user.fileCount) + '</td>' +
+        '<td class="nowrap">' + esc(formatBytes(user.storageBytes)) + '</td>' +
+        '<td class="nowrap muted">' + formatTime(user.createdAt) + '</td>' +
+        '<td class="nowrap muted">' + formatTime(user.lastLoginAt) + '</td>' +
+        '<td><div class="actions">' +
+          '<button class="btn small" data-action="detail" data-id="' + esc(user.id) + '">查看</button>' +
+          '<button class="btn small" data-action="reset" data-id="' + esc(user.id) + '">重置密码</button>' +
+          '<button class="btn small" data-action="toggle-disabled" data-id="' + esc(user.id) + '">' +
+            (user.disabled ? '启用' : '禁用') + '</button>' +
+          '<button class="btn small" data-action="toggle-admin" data-id="' + esc(user.id) + '">' +
+            (user.isAdmin ? '取消管理员' : '设为管理员') + '</button>' +
+          '<button class="btn small danger" data-action="delete" data-id="' + esc(user.id) + '">删除</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+    $('userRows').innerHTML = rows || '<tr><td colspan="9" class="empty">暂无用户</td></tr>';
+  }
+
+  function findUser(id) {
+    return state.users.find((u) => u.id === id) || null;
+  }
+
+  async function loadUserDetail(userId, silent) {
+    state.selectedUserId = userId;
+    try {
+      const result = await api('/api/admin/users/' + encodeURIComponent(userId) + '/spaces');
+      if (state.selectedUserId !== userId) return;
+      state.spaces = result.items || [];
+      renderUserDetail();
+    } catch (error) {
+      if (!silent) showToast(error.message, 'error');
+    }
+  }
+
+  function renderUserDetail() {
+    const user = findUser(state.selectedUserId);
+    const section = $('userDetail');
+    if (!user) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    const spaceRows = state.spaces.map((space) => {
+      const active = state.openSpaceId === space.id;
+      return '<tr>' +
+        '<td><strong>' + esc(space.name) + '</strong></td>' +
+        '<td>' + esc(space.fileCount) + '</td>' +
+        '<td>' + esc(formatBytes(space.storageBytes)) + '</td>' +
+        '<td class="mono">' + esc(space.rev) + '</td>' +
+        '<td class="nowrap muted">' + formatTime(space.updatedAt || space.createdAt) + '</td>' +
+        '<td><div class="actions">' +
+          '<button class="btn small" data-space-action="files" data-id="' + esc(space.id) + '">' +
+            (active ? '收起文件' : '查看文件') + '</button>' +
+          '<button class="btn small danger" data-space-action="delete" data-id="' + esc(space.id) + '">删除空间</button>' +
+        '</div></td>' +
+      '</tr>';
+    }).join('');
+
+    let filesHtml = '';
+    if (state.openSpaceId) {
+      const fileRows = state.files.map((file) => (
+        '<tr>' +
+          '<td class="mono">' + esc(file.path) + '</td>' +
+          '<td class="nowrap">' + esc(formatBytes(file.size)) + '</td>' +
+          '<td class="mono">' + esc(file.rev) + '</td>' +
+          '<td>' + (file.deleted ? '<span class="badge off">已删除</span>' : '<span class="badge ok">正常</span>') + '</td>' +
+          '<td class="nowrap muted">' + formatTime(file.updatedAt) + '</td>' +
+        '</tr>'
+      )).join('');
+      filesHtml = '<div class="nested"><div class="subhead">空间文件</div><div class="table-wrap"><table>' +
+        '<thead><tr><th>路径</th><th>大小</th><th>版本</th><th>状态</th><th>更新时间</th></tr></thead>' +
+        '<tbody>' + (fileRows || '<tr><td colspan="5" class="empty">该空间暂无文件</td></tr>') + '</tbody>' +
+        '</table></div></div>';
+    }
+
+    section.innerHTML =
+      '<div class="detail-title"><h2>用户详情：' + esc(user.username) + '</h2>' +
+        '<button class="btn small" id="closeDetailBtn">关闭</button></div>' +
+      '<p class="muted">创建于 ' + formatTime(user.createdAt) +
+        (user.lastLoginAt ? ' · 最近登录 ' + formatTime(user.lastLoginAt) : ' · 尚未登录') + '</p>' +
+      '<div class="subhead">云端备份空间（' + state.spaces.length + '）</div>' +
+      '<div class="table-wrap"><table>' +
+        '<thead><tr><th>空间名称</th><th>文件数</th><th>占用</th><th>版本</th><th>最近更新</th><th>操作</th></tr></thead>' +
+        '<tbody>' + (spaceRows || '<tr><td colspan="6" class="empty">该用户还没有备份空间</td></tr>') + '</tbody>' +
+      '</table></div>' + filesHtml;
+
+    $('closeDetailBtn').addEventListener('click', () => {
+      state.selectedUserId = null;
+      state.openSpaceId = null;
+      state.files = [];
+      section.hidden = true;
+    });
+  }
+
+  async function openSpaceFiles(spaceId) {
+    if (state.openSpaceId === spaceId) {
+      state.openSpaceId = null;
+      state.files = [];
+      renderUserDetail();
+      return;
+    }
+    try {
+      const result = await api('/api/admin/spaces/' + encodeURIComponent(spaceId) + '/files');
+      state.openSpaceId = spaceId;
+      state.files = result.items || [];
+      renderUserDetail();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  async function deleteSpace(space) {
+    if (!confirm('确定删除备份空间「' + space.name + '」吗？空间内全部云端文件将被移除，且无法恢复。')) return;
+    try {
+      await api('/api/admin/spaces/' + encodeURIComponent(space.id), { method: 'DELETE' });
+      showToast('已删除备份空间', 'ok');
+      if (state.openSpaceId === space.id) {
+        state.openSpaceId = null;
+        state.files = [];
+      }
+      await refreshAll();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  function openModal(title, bodyHtml, submitText, onSubmit) {
+    modalRoot.innerHTML =
+      '<div class="modal-mask"><form class="modal" id="modalForm">' +
+        '<h3>' + esc(title) + '</h3>' +
+        '<div class="modal-body">' + bodyHtml + '</div>' +
+        '<div class="error" id="modalError"></div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn" id="modalCancel">取消</button>' +
+          '<button type="submit" class="btn primary" id="modalSubmit">' + esc(submitText || '确定') + '</button>' +
+        '</div>' +
+      '</form></div>';
+    const close = () => { modalRoot.innerHTML = ''; };
+    $('modalCancel').addEventListener('click', close);
+    modalRoot.querySelector('.modal-mask').addEventListener('mousedown', (event) => {
+      if (event.target === event.currentTarget) close();
+    });
+    $('modalForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = $('modalSubmit');
+      submit.disabled = true;
+      $('modalError').textContent = '';
+      try {
+        await onSubmit(new FormData(event.target), close);
+      } catch (error) {
+        $('modalError').textContent = error.message;
+      } finally {
+        submit.disabled = false;
+      }
+    });
+    const firstInput = modalRoot.querySelector('input');
+    if (firstInput) firstInput.focus();
+  }
+
+  function promptCreateUser() {
+    openModal('新建用户',
+      '<label>用户名<input class="input" name="username" required placeholder="3-32 位字母、数字、下划线、短横线或点" autocomplete="off" /></label>' +
+      '<label>密码<input class="input" name="password" type="password" required placeholder="至少 6 位" autocomplete="new-password" /></label>' +
+      '<label class="check"><input type="checkbox" name="isAdmin" /> 设为管理员</label>',
+      '创建',
+      async (form, close) => {
+        const body = {
+          username: String(form.get('username') || '').trim(),
+          password: String(form.get('password') || ''),
+          isAdmin: form.get('isAdmin') === 'on',
+        };
+        await api('/api/admin/users', { method: 'POST', body });
+        close();
+        showToast('已创建用户 ' + body.username, 'ok');
+        await refreshAll();
+      });
+  }
+
+  function promptResetPassword(user) {
+    openModal('重置密码：' + user.username,
+      '<label>新密码<input class="input" name="password" type="password" required placeholder="至少 6 位" autocomplete="new-password" /></label>' +
+      '<p class="muted">重置后该用户已登录的客户端会被强制退出。</p>',
+      '重置密码',
+      async (form, close) => {
+        const password = String(form.get('password') || '');
+        await api('/api/admin/users/' + encodeURIComponent(user.id), { method: 'PATCH', body: { password } });
+        close();
+        showToast('已重置密码', 'ok');
+        await loadUsers();
+      });
+  }
+
+  async function toggleUserDisabled(user) {
+    const next = !user.disabled;
+    if (next && !confirm('确定禁用用户「' + user.username + '」吗？禁用后该用户无法登录，已登录的客户端会失效。')) return;
+    try {
+      await api('/api/admin/users/' + encodeURIComponent(user.id), { method: 'PATCH', body: { disabled: next } });
+      showToast(next ? '已禁用用户' : '已启用用户', 'ok');
+      await refreshAll();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  async function toggleUserAdmin(user) {
+    const next = !user.isAdmin;
+    if (!next && !confirm('确定取消「' + user.username + '」的管理员权限吗？')) return;
+    try {
+      await api('/api/admin/users/' + encodeURIComponent(user.id), { method: 'PATCH', body: { isAdmin: next } });
+      if (state.me && state.me.id === user.id && !next) {
+        clearSession();
+        state.selectedUserId = null;
+        state.spaces = [];
+        state.openSpaceId = null;
+        state.files = [];
+        showLogin('已取消自己的管理员权限，请使用管理员账号重新登录');
+        return;
+      }
+      showToast(next ? '已设为管理员' : '已取消管理员权限', 'ok');
+      await refreshAll();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  async function deleteUser(user) {
+    if (!confirm('确定删除用户「' + user.username + '」吗？其全部备份空间与云端文件都会被移除，且无法恢复。')) return;
+    try {
+      await api('/api/admin/users/' + encodeURIComponent(user.id), { method: 'DELETE' });
+      showToast('已删除用户', 'ok');
+      if (state.selectedUserId === user.id) {
+        state.selectedUserId = null;
+        state.openSpaceId = null;
+        state.files = [];
+        $('userDetail').hidden = true;
+      }
+      await refreshAll();
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+  }
+
+  // ------------------------------------------------------------------ 事件绑定
+
+  $('loginForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    $('loginError').textContent = '';
+    $('loginBtn').disabled = true;
+    $('loginBtn').textContent = '登录中…';
+    try {
+      const username = $('loginUser').value.trim();
+      const password = $('loginPass').value;
+      const auth = await api('/api/admin/login', { method: 'POST', body: { username, password } });
+      state.token = auth.token;
+      state.me = { username: auth.username };
+      sessionStorage.setItem(TOKEN_KEY, auth.token);
+      try {
+        const me = await api('/api/me');
+        state.me = { id: me.id, username: me.username };
+      } catch (_) { /* 兼容旧响应 */ }
+      $('loginPass').value = '';
+      await showApp();
+    } catch (error) {
+      showLogin(error.message);
+    } finally {
+      $('loginBtn').disabled = false;
+      $('loginBtn').textContent = '登录';
+    }
+  });
+
+  $('logoutBtn').addEventListener('click', async () => {
+    try { await api('/api/auth/logout', { method: 'POST' }); } catch (_) { /* 忽略 */ }
+    clearSession();
+    state.selectedUserId = null;
+    state.spaces = [];
+    state.openSpaceId = null;
+    state.files = [];
+    showLogin('');
+  });
+
+  $('refreshBtn').addEventListener('click', () => void refreshAll());
+  $('newUserBtn').addEventListener('click', promptCreateUser);
+
+  let searchTimer = 0;
+  $('searchInput').addEventListener('input', (event) => {
+    state.query = event.target.value.trim();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { void loadUsers().catch((e) => showToast(e.message, 'error')); }, 200);
+  });
+
+  $('userRows').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const user = findUser(button.dataset.id);
+    if (!user) return;
+    const action = button.dataset.action;
+    if (action === 'detail') {
+      if (state.selectedUserId === user.id) {
+        state.selectedUserId = null;
+        state.openSpaceId = null;
+        state.files = [];
+        $('userDetail').hidden = true;
+      } else {
+        state.openSpaceId = null;
+        state.files = [];
+        void loadUserDetail(user.id).then(() => {
+          $('userDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      }
+    } else if (action === 'reset') {
+      promptResetPassword(user);
+    } else if (action === 'toggle-disabled') {
+      void toggleUserDisabled(user);
+    } else if (action === 'toggle-admin') {
+      void toggleUserAdmin(user);
+    } else if (action === 'delete') {
+      void deleteUser(user);
+    }
+  });
+
+  $('userDetail').addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-space-action]');
+    if (!button) return;
+    const space = state.spaces.find((s) => s.id === button.dataset.id);
+    if (!space) return;
+    if (button.dataset.spaceAction === 'files') void openSpaceFiles(space.id);
+    else if (button.dataset.spaceAction === 'delete') void deleteSpace(space);
+  });
+
+  $('regToggle').addEventListener('change', async (event) => {
+    const next = event.target.checked;
+    try {
+      const settings = await api('/api/admin/settings', { method: 'PUT', body: { allowRegistration: next } });
+      if (state.overview) state.overview.allowRegistration = settings.allowRegistration;
+      renderSettings();
+      renderStats();
+      showToast(settings.allowRegistration ? '已开放注册' : '已关闭注册', 'ok');
+    } catch (error) {
+      event.target.checked = !next;
+      showToast(error.message, 'error');
+    }
+  });
+
+  // ------------------------------------------------------------------ 启动
+
+  async function boot() {
+    if (!state.token) {
+      showLogin('');
+      return;
+    }
+    try {
+      const me = await api('/api/me');
+      if (!me.isAdmin) {
+        clearSession();
+        showLogin('当前账号没有管理员权限');
+        return;
+      }
+      state.me = { id: me.id, username: me.username };
+      await showApp();
+    } catch (error) {
+      if (state.token) showLogin(error.message);
+    }
+  }
+
+  void boot();
+})();
+</script>
+</body>
+</html>

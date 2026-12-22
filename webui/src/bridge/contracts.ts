@@ -109,6 +109,7 @@ export interface SyncStatus {
   workspaceId?: string | null
   loggedIn: boolean
   serverUrl: string
+  configuredServerUrl?: string
   username: string
   autoSync: boolean
   bound: boolean

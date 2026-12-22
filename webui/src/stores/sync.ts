@@ -7,6 +7,7 @@ const DEFAULT_STATUS: SyncStatus = {
   workspaceId: null,
   loggedIn: false,
   serverUrl: '',
+  configuredServerUrl: '',
   username: '',
   autoSync: true,
   bound: false,

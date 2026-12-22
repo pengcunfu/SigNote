@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { openFileDialog } from '@/actions'
+import { openAuthDialog, openProfileDialog, openFileDialog } from '@/actions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
+import { useSyncStore } from '@/stores/sync'
 import { useWorkspaceStore } from '@/stores/workspace'
 import BrandLogo from './BrandLogo.vue'
 
 const workspace = useWorkspaceStore()
 const tabs = useTabsStore()
 const ui = useUiStore()
+const sync = useSyncStore()
 const opening = ref(false)
 
 async function openFolder(): Promise<void> {
@@ -63,6 +65,10 @@ const shortcuts = [
         <button class="btn primary large" @click="openFolder">打开文件夹</button>
         <button class="btn large" @click="openFile">打开文件…</button>
       </div>
+      <button class="cloud-entry" @click="sync.status.loggedIn ? openProfileDialog() : openAuthDialog()">
+        <span class="cloud-dot" :class="{ on: sync.status.loggedIn }" />
+        {{ sync.status.loggedIn ? `个人信息：${sync.status.username}` : '登录云端备份账号' }}
+      </button>
       <div v-if="workspace.recent.length > 0" class="recent">
         <div class="recent-title">最近打开</div>
         <button
@@ -162,6 +168,29 @@ const shortcuts = [
   padding: 0 20px;
   font-size: 13.5px;
   border-radius: 8px;
+}
+.cloud-entry {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.cloud-entry:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.cloud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+.cloud-dot.on {
+  background: var(--success);
 }
 .recent {
   width: 100%;

@@ -41,6 +41,8 @@ public sealed class SyncStatus
     public string? WorkspaceId { get; set; }
     public bool LoggedIn { get; set; }
     public string ServerUrl { get; set; } = "";
+    /// <summary>由 .env 配置的云端备份服务器地址（SIGNOTE_SYNC_SERVER_URL）。</summary>
+    public string ConfiguredServerUrl { get; set; } = "";
     public string Username { get; set; } = "";
     public bool AutoSync { get; set; } = true;
     public bool Bound { get; set; }
@@ -86,6 +88,7 @@ public sealed class SyncAuthResponseDto
 {
     public string Token { get; set; } = "";
     public string Username { get; set; } = "";
+    public bool IsAdmin { get; set; }
 }
 
 public sealed class SyncSpaceDto

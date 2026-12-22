@@ -28,7 +28,7 @@
 | document | `document.read` / `save` / `stat` / `pickFile` | 文档读写与冲突检测 |
 | settings | `settings.get` / `settings.update` | 用户设置（`settings.json`） |
 | session | `session.load` / `session.save` | 上次会话（`session.json`） |
-| sync | `sync.status` / `login` / `register` / `logout` / `spaces` / `createSpace` / `bind` / `unbind` / `setAutoSync` / `now` | 同步账号、空间绑定与立即同步（`sync.json`） |
+| sync | `sync.status` / `login` / `register` / `logout` / `spaces` / `createSpace` / `bind` / `unbind` / `setAutoSync` / `now` | 云端备份账号、空间绑定与立即备份（`sync.json`） |
 | update | `update.info` / `update.check` / `update.install` / `update.rollback` | 自动更新：当前版本 / 备份状态、检查清单、下载并替换重启、回滚 |
 | 其它 | `shell.openExternal` / `log.error` | 打开外部链接、前端错误日志 |
 
@@ -82,14 +82,15 @@ SigNote.Core/Sync（SyncService / SyncClient / SyncScanner / SyncConfigStore）
 SigNote.Server（ASP.NET Core Minimal API + SQLite + blobs/ 内容寻址存储）
 ```
 
-- **数据模型**：`users`（PBKDF2-SHA256 密码哈希）、`tokens`（只存令牌 SHA-256，带过期时间）、`spaces`（每个用户多个同步空间，`rev` 为空间版本号）、`files`（`space_id + path` 主键，记录 `hash / size / mtime_ms / rev / deleted` 墓碑）。文件内容按 SHA-256 存放在 `blobs/<前两位>/<hash>`。
+- **数据模型**：`users`（PBKDF2-SHA256 密码哈希，`is_admin` / `disabled` / `last_login_at`，注册账号一律为普通用户）、`tokens`（只存令牌 SHA-256，带过期时间，禁用或重置密码时吊销）、`spaces`（每个用户多个同步空间，`rev` 为空间版本号）、`files`（`space_id + path` 主键，记录 `hash / size / mtime_ms / rev / deleted` 墓碑）、`settings`（`allowRegistration` 等运行时设置）。文件内容按 SHA-256 存放在 `blobs/<前两位>/<hash>`，删除用户 / 空间后回收未被引用的 blob。
+- **管理后台**：服务端内嵌管理页面（`/admin`，`Admin/admin.html` 为嵌入资源），仅管理员可登录（`POST /api/admin/login` 对非管理员返回 403），登录后通过 `/api/admin/*` 管理多用户：总览统计（`overview`）、用户列表 / 搜索 / 创建 / 更新（禁用、管理员、重置密码）/ 删除、查看用户空间与空间文件、删除空间、注册开关（`settings`）。非管理员访问返回 403；不能禁用 / 删除自己，且至少保留一个可用管理员。管理员账号由 `.env` 预设（`DotEnv` 启动时加载 `.env`，真实环境变量优先）：`SIGNOTE_SERVER_ADMIN_USER` / `SIGNOTE_SERVER_ADMIN_PASSWORD` 会在启动时创建或提升管理员并同步密码。
 - **同步协议**：`POST /api/spaces/{id}/sync`，请求 `{ cursor, changes: [{ path, hash, mtimeMs, deleted, contentBase64? }] }`，响应 `{ cursor, files: [游标之后的全部变更（含内容）], conflicts, acceptedUploads, acceptedDeletes }`。
   - 服务端接受规则：新文件直接写入；服务端该文件的 `rev <= cursor`（客户端基于最新版本修改）时覆盖；`rev > cursor` 且内容不同视为并发修改，保留服务端版本并把服务端内容放进 `conflicts` 返回。
   - 删除：`rev <= cursor` 时写入墓碑并推进版本；服务端已有更新时忽略删除，客户端会在拉取阶段拿回服务端版本。服务端已删除但客户端仍上传该文件时以客户端为准恢复。
   - 客户端冲突处理：本地版本另存为同目录 `原名 (冲突副本 yyyyMMdd-HHmmss).md`，原路径写入服务端版本；随后再跑一轮把冲突副本上传，确保两台设备都能看到两份内容。
 - **本地状态**：`sync.json` 保存服务器地址、账号、令牌、自动同步开关，以及每个工作区（`WorkspaceService` 的稳定 Id）对应的 `spaceId / cursor / files` 清单（相对路径 → SHA-256）。
 - **扫描范围**：工作区内所有文件，跳过 `WorkspaceFileService.IsHiddenName` 命中的隐藏 / 忽略目录与文件、符号链接、临时文件及超过 8 MB 的文件。
-- **自动同步**：`WebShellBridge` 在 `document.save` 成功以及 `files.create / rename / delete` 之后调用 `SyncService.ScheduleSync`（2.5 秒防抖）；打开工作区时也会触发。状态通过 `sync.status` 事件推送给界面。
+- **自动同步（云端备份）**：`WebShellBridge` 在 `document.save` 成功以及 `files.create / rename / delete` 之后调用 `SyncService.ScheduleSync`（2.5 秒防抖）；打开工作区时也会触发。状态通过 `sync.status` 事件推送给界面；界面中统一称为「云端备份」，设置面板支持登录后一键创建并绑定备份空间。
 
 ## 自动更新
 

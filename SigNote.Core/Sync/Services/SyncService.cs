@@ -258,7 +258,9 @@ public sealed class SyncService : IDisposable
     {
         try
         {
-            return SyncScanner.Scan(workspacePath).Count == 0;
+            SyncScanResult scan = SyncScanner.Scan(workspacePath);
+            // 有跳过 / 无法枚举的目录时不能确定本地为空，避免自动绑定到错误的空间
+            return scan.Files.Count == 0 && scan.Skipped.Count == 0 && scan.FailedDirs.Count == 0;
         }
         catch
         {
@@ -456,8 +458,14 @@ public sealed class SyncService : IDisposable
 
         for (int round = 0; round < MaxRounds; round++)
         {
+            // 工作区目录不存在（如外接盘未挂载、路径失效）时扫描结果为空，
+            // 绝不能把它当成「本地文件全部删除」同步到云端
+            if (!Directory.Exists(workspacePath))
+                throw new SyncApiException("workspace_missing", "工作区文件夹不存在或无法访问，已跳过同步");
+
             // 扫描与哈希放到线程池，避免在界面线程上读大量文件
-            List<LocalSyncFile> local = await Task.Run(() => SyncScanner.Scan(workspacePath), ct).ConfigureAwait(false);
+            SyncScanResult scan = await Task.Run(() => SyncScanner.Scan(workspacePath), ct).ConfigureAwait(false);
+            List<LocalSyncFile> local = scan.Files;
             var localMap = new Dictionary<string, LocalSyncFile>(StringComparer.Ordinal);
             foreach (LocalSyncFile file in local)
                 localMap[file.Path] = file;
@@ -491,15 +499,32 @@ public sealed class SyncService : IDisposable
                 });
             }
 
-            // 本地删除：上次同步清单里有、现在磁盘上没有的文件
+            // 本地删除：上次同步清单里有、现在磁盘上确实没有的文件。
+            // 扫描时被跳过（过大 / 被占用 / 读失败 / 路径不合法）或所在目录枚举失败的路径不算删除，
+            // 磁盘上仍然存在的文件也绝不当作删除，避免把暂时读不到的文件从云端删掉
             foreach (string path in manifest.Keys.ToList())
             {
-                if (!localMap.ContainsKey(path))
-                    changes.Add(new SyncChangeDto { Path = path, Hash = "", MtimeMs = 0, Deleted = true });
+                if (localMap.ContainsKey(path))
+                    continue;
+                if (scan.IsUnavailable(path))
+                    continue;
+                string full;
+                try
+                {
+                    full = WorkspaceFileService.ResolvePath(workspacePath, path);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (File.Exists(full))
+                    continue;
+                changes.Add(new SyncChangeDto { Path = path, Hash = "", MtimeMs = 0, Deleted = true });
             }
 
             int batchCount = Math.Max(1, (changes.Count + BatchSize - 1) / BatchSize);
             var conflictPaths = new HashSet<string>(StringComparer.Ordinal);
+            bool needsAnotherRound = false;
             for (int batchIndex = 0; batchIndex < batchCount; batchIndex++)
             {
                 List<SyncChangeDto> batch = changes.Skip(batchIndex * BatchSize).Take(BatchSize).ToList();
@@ -526,13 +551,14 @@ public sealed class SyncService : IDisposable
                 {
                     conflictPaths.Add(conflict.Path);
                     ApplyConflict(workspacePath, conflict, manifest, summary);
+                    needsAnotherRound = true;
                 }
 
                 foreach (SyncFileDto file in response.Files ?? [])
                 {
                     if (conflictPaths.Contains(file.Path) && !file.Deleted)
                     {
-                        manifest[file.Path] = file.Hash;
+                        // 冲突已在 ApplyConflict 里处理（写入冲突副本、覆盖服务端版本、更新清单），这里不重复写
                         continue;
                     }
                     if (file.Deleted)
@@ -540,6 +566,26 @@ public sealed class SyncService : IDisposable
                         string full = WorkspaceFileService.ResolvePath(workspacePath, file.Path);
                         if (File.Exists(full))
                         {
+                            // 本地文件存在：先确认它和上次同步时一致，才允许删除。
+                            // 如果本地有尚未上传的改动（扫描之后又保存 / 新建），保留本地文件，
+                            // 从清单移除后由下一轮重新上传，避免删掉未同步的内容
+                            byte[] localBytes;
+                            try
+                            {
+                                localBytes = File.ReadAllBytes(full);
+                            }
+                            catch (Exception ex)
+                            {
+                                throw new SyncApiException("local_read_failed", $"无法读取本地文件，已中止同步以保护数据：{file.Path}（{ex.Message}）");
+                            }
+                            string localHash = SyncScanner.Sha256Hex(localBytes);
+                            string? known = manifest.TryGetValue(file.Path, out string? h) ? h : null;
+                            if (known is null || !string.Equals(known, localHash, StringComparison.Ordinal))
+                            {
+                                manifest.Remove(file.Path);
+                                needsAnotherRound = true;
+                                continue;
+                            }
                             try
                             {
                                 File.Delete(full);
@@ -547,7 +593,9 @@ public sealed class SyncService : IDisposable
                             }
                             catch
                             {
-                                // 删除失败时保留清单记录，下次同步继续尝试
+                                // 删除失败（文件被占用等）：保留本地文件，移出清单，下次同步重新上传，不丢数据
+                                manifest.Remove(file.Path);
+                                needsAnotherRound = true;
                                 continue;
                             }
                         }
@@ -557,20 +605,55 @@ public sealed class SyncService : IDisposable
 
                     byte[]? bytes = DecodeBase64(file.ContentBase64);
                     if (bytes is null)
+                    {
+                        // 服务端缺少该文件内容（blob 丢失 / 损坏）：本地有文件就保留本地并下一轮重新上传修复，
+                        // 绝不覆盖本地；本地也没有时跳过，不阻塞其他文件同步
+                        string localTarget = WorkspaceFileService.ResolvePath(workspacePath, file.Path);
+                        if (File.Exists(localTarget))
+                        {
+                            manifest.Remove(file.Path);
+                            needsAnotherRound = true;
+                        }
+                        else
+                        {
+                            // 本地也没有：不把该路径记为已同步，也不主动发删除，等服务端修复后重新拉取
+                            manifest.Remove(file.Path);
+                        }
                         continue;
+                    }
                     string hash = SyncScanner.Sha256Hex(bytes);
                     string target = WorkspaceFileService.ResolvePath(workspacePath, file.Path);
                     bool needWrite = true;
                     if (File.Exists(target))
                     {
+                        byte[] localBytes;
                         try
                         {
-                            if (SyncScanner.Sha256Hex(File.ReadAllBytes(target)) == hash)
-                                needWrite = false;
+                            localBytes = File.ReadAllBytes(target);
                         }
-                        catch
+                        catch (Exception ex)
                         {
-                            // 读取失败按需要写入处理
+                            throw new SyncApiException("local_read_failed", $"无法读取本地文件，已中止同步以保护数据：{file.Path}（{ex.Message}）");
+                        }
+                        string localHash = SyncScanner.Sha256Hex(localBytes);
+                        if (string.Equals(localHash, hash, StringComparison.Ordinal))
+                        {
+                            needWrite = false;
+                        }
+                        else
+                        {
+                            // 本地文件与上次同步清单不一致：说明扫描之后本地又有未上传的改动，
+                            // 覆盖前先另存冲突副本，确保不丢本地内容
+                            string? known = manifest.TryGetValue(file.Path, out string? h) ? h : null;
+                            if (known is null || !string.Equals(known, localHash, StringComparison.Ordinal))
+                            {
+                                string copyRel = MakeConflictCopyPath(workspacePath, file.Path);
+                                string copyFull = WorkspaceFileService.ResolvePath(workspacePath, copyRel);
+                                AtomicFile.WriteAllBytes(copyFull, localBytes);
+                                summary.ConflictFiles.Add(copyRel);
+                                summary.Conflicts++;
+                                needsAnotherRound = true;
+                            }
                         }
                     }
                     if (needWrite)
@@ -589,8 +672,8 @@ public sealed class SyncService : IDisposable
                 binding.Files = manifest;
             }
 
-            // 产生了冲突副本时再跑一轮，把冲突副本上传到服务器
-            if (conflictPaths.Count == 0)
+            // 产生了冲突副本 / 保留了本地未同步文件时再跑一轮，把它们上传到服务器
+            if (!needsAnotherRound)
                 break;
         }
 
@@ -609,18 +692,28 @@ public sealed class SyncService : IDisposable
 
         if (File.Exists(full))
         {
+            // 先完整读出本地内容并写出冲突副本；任何一步失败都中止本次同步（游标不落盘，下次重试），
+            // 绝不带着风险去覆盖本地文件
+            byte[] localBytes;
             try
             {
-                byte[] localBytes = File.ReadAllBytes(full);
-                string copyRel = MakeConflictCopyPath(workspacePath, conflict.Path);
-                string copyFull = WorkspaceFileService.ResolvePath(workspacePath, copyRel);
-                AtomicFile.WriteAllBytes(copyFull, localBytes);
-                summary.ConflictFiles.Add(copyRel);
+                localBytes = File.ReadAllBytes(full);
             }
-            catch
+            catch (Exception ex)
             {
-                // 写冲突副本失败时仍然应用服务端版本，避免卡在冲突状态
+                throw new SyncApiException("conflict_failed", $"读取本地文件失败，已中止同步以保护数据：{conflict.Path}（{ex.Message}）");
             }
+            string copyRel = MakeConflictCopyPath(workspacePath, conflict.Path);
+            string copyFull = WorkspaceFileService.ResolvePath(workspacePath, copyRel);
+            try
+            {
+                AtomicFile.WriteAllBytes(copyFull, localBytes);
+            }
+            catch (Exception ex)
+            {
+                throw new SyncApiException("conflict_failed", $"写入冲突副本失败，已中止同步以保护数据：{copyRel}（{ex.Message}）");
+            }
+            summary.ConflictFiles.Add(copyRel);
         }
 
         string? dir = Path.GetDirectoryName(full);
@@ -640,10 +733,14 @@ public sealed class SyncService : IDisposable
         string ext = Path.GetExtension(name);
         string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
 
-        string Build(string suffix) =>
-            string.IsNullOrEmpty(dir)
-                ? $"{stem} (冲突副本 {stamp}{suffix}){ext}"
-                : $"{dir}/{stem} (冲突副本 {stamp}{suffix}){ext}";
+        string Build(string suffix)
+        {
+            // 冲突副本文件名同样要满足服务端 120 字符片段限制，超长时截断原文件名
+            int maxStem = Math.Max(1, 120 - suffix.Length - ext.Length);
+            string fitted = stem.Length > maxStem ? stem[..maxStem] : stem;
+            string fileName = $"{fitted}{suffix}{ext}";
+            return string.IsNullOrEmpty(dir) ? fileName : $"{dir}/{fileName}";
+        }
 
         string candidate = Build("");
         int counter = 2;
@@ -657,7 +754,8 @@ public sealed class SyncService : IDisposable
 
     private static byte[]? DecodeBase64(string? base64)
     {
-        if (string.IsNullOrEmpty(base64))
+        // 空字符串是合法的 Base64，表示 0 字节文件；只有 null 才表示服务器未返回内容
+        if (base64 is null)
             return null;
         try
         {

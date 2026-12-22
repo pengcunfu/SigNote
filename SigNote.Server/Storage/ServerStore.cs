@@ -21,7 +21,9 @@ public sealed record SpaceRecord(string Id, string Name, long Rev, string Create
 public sealed record AuthOutcome(UserRecord? User, bool Disabled);
 
 /// <summary>
-/// 服务端存储：SQLite 保存账号、令牌、同步空间与文件元数据，文件内容按 SHA-256 存于 blobs 目录。
+/// 服务端存储：SQLite 保存账号、令牌、同步空间与文件元数据。
+/// 文件内容按 SHA-256 内容寻址，并按类型分开存放：
+/// 文本（笔记等）同时写入 SQLite 的 text_contents 表与 blobs/text 镜像目录，图片存 blobs/images，附件存 blobs/attachments。
 /// 单连接 + 进程内锁，适合单实例自托管部署。
 /// </summary>
 public sealed class ServerStore : IDisposable
@@ -95,12 +97,21 @@ public sealed class ServerStore : IDisposable
                 PRIMARY KEY (space_id, path)
             );
             CREATE INDEX IF NOT EXISTS idx_files_space_rev ON files(space_id, rev);
+            CREATE TABLE IF NOT EXISTS text_contents (
+                hash TEXT PRIMARY KEY,
+                content BLOB NOT NULL,
+                size INTEGER NOT NULL,
+                updated_at TEXT NOT NULL
+            );
             """);
 
         // 旧数据库升级：补齐管理后台需要的列
         EnsureColumn("users", "is_admin", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("users", "disabled", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn("users", "last_login_at", "TEXT");
+
+        // 旧版所有内容混放在 blobs/<前两位>/<hash>，启动时按文件类型迁移到分类目录
+        MigrateLegacyBlobs();
     }
 
     private void EnsureColumn(string table, string column, string definition)
@@ -664,6 +675,10 @@ public sealed class ServerStore : IDisposable
                 while (reader.Read())
                     referenced.Add(reader.GetString(0));
             }
+            // 文本内容表同样只保留仍被引用的版本
+            using (SqliteCommand cleanup = Command(null,
+                "DELETE FROM text_contents WHERE hash NOT IN (SELECT DISTINCT hash FROM files WHERE deleted = 0)"))
+                cleanup.ExecuteNonQuery();
             foreach (string file in Directory.EnumerateFiles(_blobDir, "*", SearchOption.AllDirectories))
             {
                 if (file.Contains(".tmp-", StringComparison.Ordinal))
@@ -809,7 +824,7 @@ public sealed class ServerStore : IDisposable
 
                     if (existing is null)
                     {
-                        WriteBlob(hash, bytes);
+                        WriteBlob(tx, path, hash, bytes);
                         rev++;
                         UpsertFileRow(tx, spaceId, path, hash, bytes.Length, change.MtimeMs, rev, deleted: false, now);
                         response.AcceptedUploads.Add(path);
@@ -818,17 +833,28 @@ public sealed class ServerStore : IDisposable
                     if (existing.Deleted)
                     {
                         // 服务端已删除但客户端仍有该文件：以客户端为准恢复
-                        WriteBlob(hash, bytes);
+                        WriteBlob(tx, path, hash, bytes);
                         rev++;
                         UpsertFileRow(tx, spaceId, path, hash, bytes.Length, change.MtimeMs, rev, deleted: false, now);
                         response.AcceptedUploads.Add(path);
                         continue;
                     }
                     if (string.Equals(existing.Hash, hash, StringComparison.Ordinal))
+                    {
+                        // 元数据一致但服务端内容可能缺失 / 损坏：用客户端本次上传的内容补回，
+                        // 并推进版本让其他设备也能重新拉取到恢复后的内容
+                        if (BlobNeedsRepair(tx, path, hash, bytes))
+                        {
+                            WriteBlob(tx, path, hash, bytes);
+                            rev++;
+                            UpsertFileRow(tx, spaceId, path, hash, existing.Size, existing.MtimeMs, rev, deleted: false, now);
+                            response.AcceptedUploads.Add(path);
+                        }
                         continue;
+                    }
                     if (existing.Rev <= cursor)
                     {
-                        WriteBlob(hash, bytes);
+                        WriteBlob(tx, path, hash, bytes);
                         rev++;
                         UpsertFileRow(tx, spaceId, path, hash, bytes.Length, change.MtimeMs, rev, deleted: false, now);
                         response.AcceptedUploads.Add(path);
@@ -836,7 +862,7 @@ public sealed class ServerStore : IDisposable
                     }
 
                     // 双方自客户端游标以来都修改了同一文件：保留服务端版本，返回服务端内容供客户端生成冲突副本
-                    byte[]? serverBytes = ReadBlob(existing.Hash);
+                    byte[]? serverBytes = ReadBlob(tx, path, existing.Hash);
                     response.Conflicts.Add(new SyncConflict
                     {
                         Path = path,
@@ -877,7 +903,7 @@ public sealed class ServerStore : IDisposable
                 {
                     if (!row.Deleted)
                     {
-                        byte[]? blob = ReadBlob(row.Hash);
+                        byte[]? blob = ReadBlob(tx, row.Path, row.Hash);
                         row.ContentBase64 = blob is null ? null : Convert.ToBase64String(blob);
                     }
                     response.Files.Add(row);
@@ -942,27 +968,230 @@ public sealed class ServerStore : IDisposable
 
     // ------------------------------------------------------------------ Blob
 
-    private string BlobPath(string hash) => Path.Combine(_blobDir, hash[..2], hash);
+    private string BlobPath(string hash, BlobCategory category) =>
+        Path.Combine(_blobDir, BlobCategories.DirectoryName(category), hash[..2], hash);
 
-    private void WriteBlob(string hash, byte[] bytes)
+    private string LegacyBlobPath(string hash) => Path.Combine(_blobDir, hash[..2], hash);
+
+    private static bool BlobMatches(string path, string hash, long expectedSize)
     {
-        string path = BlobPath(hash);
-        if (File.Exists(path))
-            return;
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length != expectedSize)
+                return false;
+            byte[] existing = File.ReadAllBytes(path);
+            return string.Equals(PasswordHasher.Sha256Hex(existing), hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void WriteBlobFile(string path, byte[] bytes)
+    {
         string? dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir))
             Directory.CreateDirectory(dir);
         string temp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
+        try
+        {
+            File.WriteAllBytes(temp, bytes);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+            throw;
+        }
     }
 
-    private byte[]? ReadBlob(string hash)
+    /// <summary>
+    /// 写入内容：按路径类型分目录存放；文本另外写入 SQLite（与元数据同一事务），形成两份独立副本。
+    /// 目标已存在时会校验内容哈希，损坏的旧副本会被重写。
+    /// </summary>
+    private void WriteBlob(SqliteTransaction tx, string path, string hash, byte[] bytes)
+    {
+        BlobCategory category = BlobCategories.Classify(path);
+        string blobPath = BlobPath(hash, category);
+        if (!BlobMatches(blobPath, hash, bytes.Length))
+            WriteBlobFile(blobPath, bytes);
+        if (category == BlobCategory.Text)
+            SaveTextContent(tx, hash, bytes);
+    }
+
+    /// <summary>
+    /// 读取内容并校验 SHA-256。文本优先读 SQLite 权威副本（缺失时用磁盘镜像自愈），
+    /// 其余类型按分类目录 → 其他分类目录 → 旧版根目录顺序查找，绝不返回哈希不匹配的内容。
+    /// </summary>
+    private byte[]? ReadBlob(SqliteTransaction tx, string path, string hash)
     {
         if (hash.Length < 2)
             return null;
-        string path = BlobPath(hash);
-        return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        BlobCategory category = BlobCategories.Classify(path);
+        if (category == BlobCategory.Text)
+        {
+            byte[]? fromDb = ReadTextContent(tx, hash);
+            if (fromDb is not null && string.Equals(PasswordHasher.Sha256Hex(fromDb), hash, StringComparison.OrdinalIgnoreCase))
+            {
+                string textPath = BlobPath(hash, BlobCategory.Text);
+                if (!BlobMatches(textPath, hash, fromDb.Length))
+                {
+                    try { WriteBlobFile(textPath, fromDb); } catch { }
+                }
+                return fromDb;
+            }
+            byte[]? fromDisk = ReadBlobFile(category, hash);
+            if (fromDisk is not null)
+            {
+                // 数据库副本缺失或损坏：用校验通过的磁盘副本补回
+                SaveTextContent(tx, hash, fromDisk);
+                return fromDisk;
+            }
+            return null;
+        }
+        return ReadBlobFile(category, hash);
+    }
+
+    private byte[]? ReadBlobFile(BlobCategory category, string hash)
+    {
+        var candidates = new List<string>
+        {
+            BlobPath(hash, category),
+            BlobPath(hash, BlobCategory.Text),
+            BlobPath(hash, BlobCategory.Image),
+            BlobPath(hash, BlobCategory.Attachment),
+            LegacyBlobPath(hash),
+        };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string candidate in candidates)
+        {
+            if (!seen.Add(candidate) || !File.Exists(candidate))
+                continue;
+            byte[] bytes;
+            try
+            {
+                bytes = File.ReadAllBytes(candidate);
+            }
+            catch
+            {
+                continue;
+            }
+            if (string.Equals(PasswordHasher.Sha256Hex(bytes), hash, StringComparison.OrdinalIgnoreCase))
+                return bytes;
+        }
+        return null;
+    }
+
+    private bool BlobNeedsRepair(SqliteTransaction tx, string path, string hash, byte[] bytes)
+    {
+        BlobCategory category = BlobCategories.Classify(path);
+        if (category == BlobCategory.Text)
+        {
+            byte[]? db = ReadTextContent(tx, hash);
+            if (db is null || !string.Equals(PasswordHasher.Sha256Hex(db), hash, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return !BlobMatches(BlobPath(hash, category), hash, bytes.Length);
+    }
+
+    private byte[]? ReadTextContent(SqliteTransaction tx, string hash)
+    {
+        using SqliteCommand cmd = Command(tx, "SELECT content FROM text_contents WHERE hash = $h", ("$h", hash));
+        return cmd.ExecuteScalar() as byte[];
+    }
+
+    private void SaveTextContent(SqliteTransaction tx, string hash, byte[] bytes)
+    {
+        using SqliteCommand cmd = Command(tx,
+            """
+            INSERT INTO text_contents (hash, content, size, updated_at) VALUES ($h, $c, $s, $now)
+            ON CONFLICT(hash) DO UPDATE SET
+                content = excluded.content,
+                size = excluded.size,
+                updated_at = excluded.updated_at
+            """,
+            ("$h", hash), ("$c", bytes), ("$s", (long)bytes.Length), ("$now", DateTimeOffset.UtcNow.ToString("O")));
+        cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// 把旧版混放在 blobs/&lt;前两位&gt;/&lt;hash&gt; 的内容迁移到分类目录：
+    /// 文本同时写入 text_contents；无法校验或无法确定引用的旧文件保持原样，仍可被读取。
+    /// </summary>
+    private void MigrateLegacyBlobs()
+    {
+        try
+        {
+            if (!Directory.Exists(_blobDir))
+                return;
+            string[] legacyDirs;
+            try { legacyDirs = Directory.GetDirectories(_blobDir); }
+            catch { return; }
+            foreach (string dir in legacyDirs)
+            {
+                string dirName = Path.GetFileName(dir);
+                if (dirName is "text" or "images" or "attachments" || dirName.Length != 2)
+                    continue;
+                string[] files;
+                try { files = Directory.GetFiles(dir); }
+                catch { continue; }
+                foreach (string legacy in files)
+                {
+                    if (legacy.Contains(".tmp-", StringComparison.Ordinal))
+                        continue;
+                    string hash = Path.GetFileName(legacy);
+                    if (hash.Length < 2)
+                        continue;
+                    byte[] bytes;
+                    try { bytes = File.ReadAllBytes(legacy); }
+                    catch { continue; }
+                    if (!string.Equals(PasswordHasher.Sha256Hex(bytes), hash, StringComparison.OrdinalIgnoreCase))
+                        continue; // 损坏的旧文件不迁移，避免把坏内容写进新存储
+
+                    string? refPath = FindAnyPathForHash(hash);
+                    BlobCategory category = refPath is null ? BlobCategory.Attachment : BlobCategories.Classify(refPath);
+                    string target = BlobPath(hash, category);
+                    try
+                    {
+                        if (!BlobMatches(target, hash, bytes.Length))
+                            WriteBlobFile(target, bytes);
+                    }
+                    catch
+                    {
+                        continue; // 目标写入失败时保留旧文件
+                    }
+                    if (category == BlobCategory.Text)
+                    {
+                        using SqliteTransaction tx = _conn.BeginTransaction();
+                        SaveTextContent(tx, hash, bytes);
+                        tx.Commit();
+                    }
+                    try { File.Delete(legacy); } catch { }
+                }
+                try
+                {
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                        Directory.Delete(dir);
+                }
+                catch
+                {
+                    // 目录清理失败不影响使用
+                }
+            }
+        }
+        catch
+        {
+            // 迁移失败不影响启动，旧版 blob 仍可被 ReadBlob 回退读取
+        }
+    }
+
+    private string? FindAnyPathForHash(string hash)
+    {
+        using SqliteCommand cmd = Command(null,
+            "SELECT path FROM files WHERE hash = $h ORDER BY deleted, rev DESC LIMIT 1", ("$h", hash));
+        return cmd.ExecuteScalar() as string;
     }
 
     // ------------------------------------------------------------------ SQL 辅助

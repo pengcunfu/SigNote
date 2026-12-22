@@ -39,6 +39,7 @@ ManifestSupportedOS Win10
 !define PRODUCT_NAME "SigNote"
 !define PRODUCT_PUBLISHER "燧岚"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\SigNote"
+!define MD_PROGID "SigNote.md"
 
 Name "${PRODUCT_NAME} ${APP_VERSION}"
 OutFile "${OUTFILE}"
@@ -181,9 +182,38 @@ Section /o "创建桌面快捷方式" SecDesktop
     CreateShortCut "$DESKTOP\SigNote.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
 SectionEnd
 
+Section "关联 .md 文件" SecAssociate
+    SetShellVarContext current
+
+    ; ProgID：SigNote.md，供「打开方式」与默认程序调用。
+    WriteRegStr HKCU "Software\Classes\${MD_PROGID}" "" "SigNote Markdown 文档"
+    WriteRegStr HKCU "Software\Classes\${MD_PROGID}" "FriendlyTypeName" "Markdown 文档"
+    WriteRegStr HKCU "Software\Classes\${MD_PROGID}\DefaultIcon" "" "$INSTDIR\${APP_EXE},0"
+    WriteRegStr HKCU "Software\Classes\${MD_PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
+
+    ; 注册到「打开方式」列表（Applications\SigNote.exe）。
+    WriteRegStr HKCU "Software\Classes\Applications\${APP_EXE}" "FriendlyAppName" "${PRODUCT_NAME}"
+    WriteRegStr HKCU "Software\Classes\Applications\${APP_EXE}\DefaultIcon" "" "$INSTDIR\${APP_EXE},0"
+    WriteRegStr HKCU "Software\Classes\Applications\${APP_EXE}\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
+    WriteRegStr HKCU "Software\Classes\Applications\${APP_EXE}\SupportedTypes" ".md" ""
+    WriteRegStr HKCU "Software\Classes\Applications\${APP_EXE}\SupportedTypes" ".markdown" ""
+
+    ; .md 默认程序与 OpenWithProgids（保留其它程序在「打开方式」中的入口）。
+    WriteRegStr HKCU "Software\Classes\.md" "" "${MD_PROGID}"
+    WriteRegStr HKCU "Software\Classes\.md" "Content Type" "text/markdown"
+    WriteRegStr HKCU "Software\Classes\.md" "PerceivedType" "text"
+    WriteRegStr HKCU "Software\Classes\.md\OpenWithProgids" "${MD_PROGID}" ""
+    WriteRegStr HKCU "Software\Classes\.markdown" "" "${MD_PROGID}"
+    WriteRegStr HKCU "Software\Classes\.markdown\OpenWithProgids" "${MD_PROGID}" ""
+
+    ; 通知资源管理器刷新文件关联。
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+SectionEnd
+
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
     !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "${PRODUCT_NAME} 主程序与卸载程序。"
     !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "在桌面上创建 ${PRODUCT_NAME} 快捷方式。"
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecAssociate} "将 .md / .markdown 文件默认用 ${PRODUCT_NAME} 打开（双击文件直接编辑）。"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 ; ---------------------------------------------------------------------------
@@ -221,6 +251,21 @@ Section "Uninstall"
     RMDir "$INSTDIR"
 
     DeleteRegKey HKCU "${PRODUCT_UNINST_KEY}"
+
+    ; 仅在默认程序仍指向本程序时移除 .md / .markdown 关联，避免误删用户后来选择的其它程序。
+    ReadRegStr $0 HKCU "Software\Classes\.md" ""
+    ${If} $0 == "${MD_PROGID}"
+        DeleteRegValue HKCU "Software\Classes\.md" ""
+    ${EndIf}
+    ReadRegStr $0 HKCU "Software\Classes\.markdown" ""
+    ${If} $0 == "${MD_PROGID}"
+        DeleteRegValue HKCU "Software\Classes\.markdown" ""
+    ${EndIf}
+    DeleteRegValue HKCU "Software\Classes\.md\OpenWithProgids" "${MD_PROGID}"
+    DeleteRegValue HKCU "Software\Classes\.markdown\OpenWithProgids" "${MD_PROGID}"
+    DeleteRegKey HKCU "Software\Classes\${MD_PROGID}"
+    DeleteRegKey HKCU "Software\Classes\Applications\${APP_EXE}"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 
     MessageBox MB_YESNO|MB_ICONQUESTION \
         "是否同时删除用户配置与数据？$\r$\n$\r$\n包括 文档\FNSoftware\SigNote（工作空间列表、会话与缓存）。$\r$\n选择「否」将保留这些数据，重新安装后可继续使用。" \

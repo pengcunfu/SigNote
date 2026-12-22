@@ -35,6 +35,7 @@ export const useUiStore = defineStore('ui', () => {
   const dialog = ref<DialogRequest | null>(null)
   const quickOpenVisible = ref(false)
   const settingsVisible = ref(false)
+  const shortcutsVisible = ref(false)
   const authVisible = ref(false)
   const profileVisible = ref(false)
   const sidebarTab = ref<SidebarTab>('files')
@@ -113,6 +114,7 @@ export const useUiStore = defineStore('ui', () => {
     dialog,
     quickOpenVisible,
     settingsVisible,
+    shortcutsVisible,
     authVisible,
     profileVisible,
     sidebarTab,

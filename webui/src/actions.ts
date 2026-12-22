@@ -101,21 +101,7 @@ export async function requestCloseWindow(): Promise<void> {
 }
 
 export function showShortcuts(): void {
-  void useUiStore().alert({
-    title: '快捷键',
-    message: [
-      '文件    Ctrl+N 新建笔记 · Ctrl+O 打开文件 · Ctrl+Shift+O 打开文件夹 · Ctrl+S 保存',
-      '        Ctrl+W 关闭标签 · Ctrl+Tab 切换标签 · Ctrl+P 快速打开',
-      '编辑    Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Ctrl+F 查找替换 · Ctrl+Shift+F 文件夹搜索',
-      '格式    Ctrl+B 加粗 · Ctrl+I 斜体 · Ctrl+E 行内代码 · Ctrl+Shift+X 删除线 · Ctrl+K 链接',
-      '段落    Ctrl+1~6 标题 · Ctrl+0 正文 · Ctrl+Shift+Q 引用 · Ctrl+Shift+K 代码块',
-      '        Ctrl+Shift+8 无序列表 · Ctrl+Shift+9 有序列表 · Ctrl+T 表格',
-      '视图    Ctrl+/ 源码模式 · Ctrl+Shift+L 侧边栏 · Ctrl+= / Ctrl+- 字号 · Ctrl+0 重置字号',
-      '',
-      '提示：按住 Ctrl 点击编辑器中的链接可打开外部链接或跳转到其他笔记。',
-    ].join('\n'),
-    confirmText: '知道了',
-  })
+  useUiStore().shortcutsVisible = true
 }
 
 export function showAbout(): void {

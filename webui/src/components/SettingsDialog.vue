@@ -13,6 +13,17 @@ const sync = useSyncStore()
 const update = useUpdateStore()
 const workspace = useWorkspaceStore()
 
+type SettingsTab = 'appearance' | 'editor' | 'sync' | 'update'
+
+const activeTab = ref<SettingsTab>('appearance')
+
+const tabs: { id: SettingsTab; label: string }[] = [
+  { id: 'appearance', label: '外观' },
+  { id: 'editor', label: '编辑器' },
+  { id: 'sync', label: '云端备份' },
+  { id: 'update', label: '更新' },
+]
+
 const spaceName = ref('')
 const selectedSpaceId = ref('')
 const syncBusy = ref(false)
@@ -211,160 +222,246 @@ const syncStatusText = computed(() => {
         </button>
       </div>
 
-      <div class="settings-body">
-        <div class="setting-group-title">外观</div>
-        <div class="setting-row">
-          <span class="setting-label">主题</span>
-          <div class="segmented">
-            <button :class="{ active: app.settings.theme === 'light' }" @click="app.updateSettings({ theme: 'light' })">浅色</button>
-            <button :class="{ active: app.settings.theme === 'dark' }" @click="app.updateSettings({ theme: 'dark' })">深色</button>
-          </div>
-        </div>
+      <div class="settings-main">
+        <nav class="settings-nav" role="tablist" aria-label="设置分类">
+          <button
+            v-for="tab in tabs"
+            :key="tab.id"
+            class="nav-item"
+            :class="{ active: activeTab === tab.id }"
+            role="tab"
+            :aria-selected="activeTab === tab.id"
+            @click="activeTab = tab.id"
+          >
+            <svg
+              v-if="tab.id === 'appearance'"
+              class="nav-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+            >
+              <circle cx="8" cy="8" r="3.1" />
+              <path d="M8 1.2v1.8M8 13v1.8M1.2 8H3M13 8h1.8M3.2 3.2l1.3 1.3M11.5 11.5l1.3 1.3M12.8 3.2l-1.3 1.3M4.5 11.5l-1.3 1.3" />
+            </svg>
+            <svg
+              v-else-if="tab.id === 'editor'"
+              class="nav-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M10.8 2.4l2.8 2.8-8 8H2.8v-2.8z" />
+              <path d="M9.3 3.9l2.8 2.8" />
+            </svg>
+            <svg
+              v-else-if="tab.id === 'sync'"
+              class="nav-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4.6 12.4h7a2.9 2.9 0 0 0 .4-5.77A4.4 4.4 0 0 0 3.7 7.6a2.5 2.5 0 0 0 .9 4.8z" />
+            </svg>
+            <svg
+              v-else
+              class="nav-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M8 2.2v8M4.8 7.2L8 10.4l3.2-3.2" />
+              <path d="M3 13.4h10" />
+            </svg>
+            <span>{{ tab.label }}</span>
+          </button>
+        </nav>
 
-        <div class="setting-group-title">编辑器</div>
-        <div class="setting-row">
-          <span class="setting-label">正文字号 <em>{{ app.settings.fontSize }} px</em></span>
-          <input
-            class="slider"
-            type="range"
-            min="12"
-            max="28"
-            step="1"
-            :value="app.settings.fontSize"
-            @input="setFontSize"
-          />
-        </div>
-        <div class="setting-row">
-          <span class="setting-label">正文最大宽度 <em>{{ app.settings.lineWidth }} px</em></span>
-          <input
-            class="slider"
-            type="range"
-            min="560"
-            max="1200"
-            step="20"
-            :value="app.settings.lineWidth"
-            @input="setLineWidth"
-          />
-        </div>
-        <div class="setting-row">
-          <span class="setting-label">自动保存 <em>停止输入约 1 秒后写入磁盘</em></span>
-          <label class="switch">
-            <input
-              type="checkbox"
-              :checked="app.settings.autoSave"
-              @change="app.updateSettings({ autoSave: ($event.target as HTMLInputElement).checked })"
-            />
-            <span class="switch-track" />
-          </label>
-        </div>
-        <div class="setting-row">
-          <span class="setting-label">新打开笔记的默认模式</span>
-          <div class="segmented">
-            <button :class="{ active: app.settings.defaultMode === 'wysiwyg' }" @click="app.updateSettings({ defaultMode: 'wysiwyg' })">实时预览</button>
-            <button :class="{ active: app.settings.defaultMode === 'source' }" @click="app.updateSettings({ defaultMode: 'source' })">源码模式</button>
-          </div>
-        </div>
-
-        <div class="setting-group-title">云端备份</div>
-
-        <template v-if="!sync.status.loggedIn">
-          <div class="sync-hint">登录账号后即可把当前文件夹备份到云端，多台设备绑定同一备份空间即可互相同步。</div>
-          <div class="sync-actions">
-            <button class="btn primary small" @click="openAuthDialog()">登录 / 注册账号…</button>
-          </div>
-        </template>
-
-        <template v-else>
-          <div class="setting-row">
-            <span class="setting-label">账号 <em>{{ sync.status.username }} @ {{ sync.status.serverUrl }}</em></span>
-            <div class="sync-inline">
-              <button class="btn small" @click="openProfileDialog()">个人信息</button>
-              <button class="btn small" @click="logoutAccount()">退出登录</button>
+        <div class="settings-content">
+          <section v-if="activeTab === 'appearance'" class="tab-pane">
+            <div class="pane-head">
+              <div class="pane-title">外观</div>
+              <div class="pane-desc">界面主题与显示风格</div>
             </div>
-          </div>
-
-          <template v-if="workspace.workspace">
             <div class="setting-row">
-              <span class="setting-label">备份空间</span>
-              <div class="sync-inline">
-                <select v-model="selectedSpaceId" class="sync-select" :disabled="sync.loadingSpaces">
-                  <option value="" disabled>选择备份空间</option>
-                  <option v-for="space in sync.spaces" :key="space.id" :value="space.id">
-                    {{ space.name }}（{{ space.fileCount }} 个文件）
-                  </option>
-                </select>
-                <button class="btn small" :disabled="!selectedSpaceId || sync.status.bound" @click="handleBind">绑定并备份</button>
+              <span class="setting-label">主题</span>
+              <div class="segmented">
+                <button :class="{ active: app.settings.theme === 'light' }" @click="app.updateSettings({ theme: 'light' })">浅色</button>
+                <button :class="{ active: app.settings.theme === 'dark' }" @click="app.updateSettings({ theme: 'dark' })">深色</button>
               </div>
             </div>
-            <div class="setting-row">
-              <span class="setting-label">新建备份空间</span>
-              <div class="sync-inline">
-                <input v-model="spaceName" class="sync-input compact" placeholder="空间名称" @keydown.enter="handleCreateSpace" />
-                <button class="btn small" :disabled="!spaceName.trim()" @click="handleCreateSpace">创建</button>
-              </div>
+          </section>
+
+          <section v-else-if="activeTab === 'editor'" class="tab-pane">
+            <div class="pane-head">
+              <div class="pane-title">编辑器</div>
+              <div class="pane-desc">字号、行宽与写作行为</div>
             </div>
             <div class="setting-row">
-              <span class="setting-label">当前文件夹</span>
-              <span v-if="sync.status.bound" class="sync-state">
-                已绑定「{{ sync.status.spaceName || sync.status.spaceId }}」
-                <button class="link-btn" @click="handleUnbind">解绑</button>
-              </span>
-              <span v-else class="sync-state muted">未绑定</span>
-            </div>
-            <div v-if="!sync.status.bound && sync.spaces.length === 0" class="setting-row">
-              <span class="setting-label">一键开启 <em>自动创建备份空间并绑定当前文件夹</em></span>
-              <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前文件夹</button>
+              <span class="setting-label">正文字号 <em>{{ app.settings.fontSize }} px</em></span>
+              <input
+                class="slider"
+                type="range"
+                min="12"
+                max="28"
+                step="1"
+                :value="app.settings.fontSize"
+                @input="setFontSize"
+              />
             </div>
             <div class="setting-row">
-              <span class="setting-label">自动备份 <em>实时自动备份：保存后自动上传，定时拉取云端变更</em></span>
+              <span class="setting-label">正文最大宽度 <em>{{ app.settings.lineWidth }} px</em></span>
+              <input
+                class="slider"
+                type="range"
+                min="560"
+                max="1200"
+                step="20"
+                :value="app.settings.lineWidth"
+                @input="setLineWidth"
+              />
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">自动保存 <em>停止输入约 1 秒后写入磁盘</em></span>
               <label class="switch">
-                <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
+                <input
+                  type="checkbox"
+                  :checked="app.settings.autoSave"
+                  @change="app.updateSettings({ autoSave: ($event.target as HTMLInputElement).checked })"
+                />
                 <span class="switch-track" />
               </label>
             </div>
             <div class="setting-row">
-              <span class="setting-label">立即备份</span>
-              <button class="btn small primary" :disabled="!sync.status.bound || sync.status.syncing" @click="handleSyncNow">
-                {{ sync.status.syncing ? '备份中…' : '立即备份' }}
+              <span class="setting-label">新打开笔记的默认模式</span>
+              <div class="segmented">
+                <button :class="{ active: app.settings.defaultMode === 'wysiwyg' }" @click="app.updateSettings({ defaultMode: 'wysiwyg' })">实时预览</button>
+                <button :class="{ active: app.settings.defaultMode === 'source' }" @click="app.updateSettings({ defaultMode: 'source' })">源码模式</button>
+              </div>
+            </div>
+          </section>
+
+          <section v-else-if="activeTab === 'sync'" class="tab-pane">
+            <div class="pane-head">
+              <div class="pane-title">云端备份</div>
+              <div class="pane-desc">账号登录、备份空间与自动同步</div>
+            </div>
+
+            <template v-if="!sync.status.loggedIn">
+              <div class="sync-hint">登录账号后即可把当前文件夹备份到云端，多台设备绑定同一备份空间即可互相同步。</div>
+              <div class="sync-actions">
+                <button class="btn primary small" @click="openAuthDialog()">登录 / 注册账号…</button>
+              </div>
+            </template>
+
+            <template v-else>
+              <div class="setting-row">
+                <span class="setting-label">账号 <em>{{ sync.status.username }} @ {{ sync.status.serverUrl }}</em></span>
+                <div class="sync-inline">
+                  <button class="btn small" @click="openProfileDialog()">个人信息</button>
+                  <button class="btn small" @click="logoutAccount()">退出登录</button>
+                </div>
+              </div>
+
+              <template v-if="workspace.workspace">
+                <div class="setting-row">
+                  <span class="setting-label">备份空间</span>
+                  <div class="sync-inline">
+                    <select v-model="selectedSpaceId" class="sync-select" :disabled="sync.loadingSpaces">
+                      <option value="" disabled>选择备份空间</option>
+                      <option v-for="space in sync.spaces" :key="space.id" :value="space.id">
+                        {{ space.name }}（{{ space.fileCount }} 个文件）
+                      </option>
+                    </select>
+                    <button class="btn small" :disabled="!selectedSpaceId || sync.status.bound" @click="handleBind">绑定并备份</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <span class="setting-label">新建备份空间</span>
+                  <div class="sync-inline">
+                    <input v-model="spaceName" class="sync-input compact" placeholder="空间名称" @keydown.enter="handleCreateSpace" />
+                    <button class="btn small" :disabled="!spaceName.trim()" @click="handleCreateSpace">创建</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <span class="setting-label">当前文件夹</span>
+                  <span v-if="sync.status.bound" class="sync-state">
+                    已绑定「{{ sync.status.spaceName || sync.status.spaceId }}」
+                    <button class="link-btn" @click="handleUnbind">解绑</button>
+                  </span>
+                  <span v-else class="sync-state muted">未绑定</span>
+                </div>
+                <div v-if="!sync.status.bound && sync.spaces.length === 0" class="setting-row">
+                  <span class="setting-label">一键开启 <em>自动创建备份空间并绑定当前文件夹</em></span>
+                  <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前文件夹</button>
+                </div>
+                <div class="setting-row">
+                  <span class="setting-label">自动备份 <em>实时自动备份：保存后自动上传，定时拉取云端变更</em></span>
+                  <label class="switch">
+                    <input type="checkbox" :checked="sync.status.autoSync" @change="handleAutoSync" />
+                    <span class="switch-track" />
+                  </label>
+                </div>
+                <div class="setting-row">
+                  <span class="setting-label">立即备份</span>
+                  <button class="btn small primary" :disabled="!sync.status.bound || sync.status.syncing" @click="handleSyncNow">
+                    {{ sync.status.syncing ? '备份中…' : '立即备份' }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定云端备份空间。</div>
+
+              <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
+            </template>
+
+            <div v-if="message" class="sync-message" :class="messageKind">{{ message }}</div>
+          </section>
+
+          <section v-else class="tab-pane">
+            <div class="pane-head">
+              <div class="pane-title">更新</div>
+              <div class="pane-desc">版本信息与自动更新</div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">当前版本 <em>v{{ update.currentVersion || app.info?.version || '' }}</em></span>
+              <button class="btn small" :disabled="update.checking || update.installing" @click="handleCheckUpdates">
+                {{ update.checking ? '检查中…' : '检查更新' }}
               </button>
             </div>
-          </template>
-          <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定云端备份空间。</div>
-
-          <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
-        </template>
-
-        <div class="setting-group-title">更新</div>
-        <div class="setting-row">
-          <span class="setting-label">当前版本 <em>v{{ update.currentVersion || app.info?.version || '' }}</em></span>
-          <button class="btn small" :disabled="update.checking || update.installing" @click="handleCheckUpdates">
-            {{ update.checking ? '检查中…' : '检查更新' }}
-          </button>
+            <div class="setting-row">
+              <span class="setting-label">启动时自动检查更新 <em>仅正式版生效</em></span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  :checked="app.settings.autoCheckUpdates"
+                  @change="app.updateSettings({ autoCheckUpdates: ($event.target as HTMLInputElement).checked })"
+                />
+                <span class="switch-track" />
+              </label>
+            </div>
+            <div v-if="update.availableVersion" class="setting-row">
+              <span class="setting-label">新版本 <em>v{{ update.availableVersion }}</em></span>
+              <button class="btn small primary" :disabled="update.installing" @click="handleInstallUpdate">下载并安装</button>
+            </div>
+            <div v-if="update.hasBackup" class="setting-row">
+              <span class="setting-label">上一版本备份 <em>可回滚到更新前的版本</em></span>
+              <button class="btn small" :disabled="update.installing" @click="handleRollback">回滚</button>
+            </div>
+            <div v-if="update.statusText || update.error" class="sync-status-line" :class="{ error: !!update.error }">
+              {{ update.error || update.statusText }}
+            </div>
+          </section>
         </div>
-        <div class="setting-row">
-          <span class="setting-label">启动时自动检查更新 <em>仅正式版生效</em></span>
-          <label class="switch">
-            <input
-              type="checkbox"
-              :checked="app.settings.autoCheckUpdates"
-              @change="app.updateSettings({ autoCheckUpdates: ($event.target as HTMLInputElement).checked })"
-            />
-            <span class="switch-track" />
-          </label>
-        </div>
-        <div v-if="update.availableVersion" class="setting-row">
-          <span class="setting-label">新版本 <em>v{{ update.availableVersion }}</em></span>
-          <button class="btn small primary" :disabled="update.installing" @click="handleInstallUpdate">下载并安装</button>
-        </div>
-        <div v-if="update.hasBackup" class="setting-row">
-          <span class="setting-label">上一版本备份 <em>可回滚到更新前的版本</em></span>
-          <button class="btn small" :disabled="update.installing" @click="handleRollback">回滚</button>
-        </div>
-        <div v-if="update.statusText || update.error" class="sync-status-line" :class="{ error: !!update.error }">
-          {{ update.error || update.statusText }}
-        </div>
-
-        <div v-if="message" class="sync-message" :class="messageKind">{{ message }}</div>
       </div>
 
       <div class="settings-footer">
@@ -386,8 +483,9 @@ const syncStatusText = computed(() => {
   z-index: 1450;
 }
 .settings-panel {
-  width: 520px;
+  width: 720px;
   max-width: calc(100vw - 48px);
+  height: 540px;
   max-height: calc(100vh - 80px);
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
@@ -408,14 +506,65 @@ const syncStatusText = computed(() => {
   font-weight: 600;
   color: var(--text-strong);
 }
-.settings-body {
-  padding: 4px 20px 16px;
+.settings-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.settings-nav {
+  width: 152px;
+  flex: none;
+  padding: 6px 8px 10px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   overflow-y: auto;
 }
-.setting-group-title {
-  margin: 12px 0 4px;
-  font-size: 12px;
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.nav-item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.nav-item.active {
+  background: var(--bg-selected);
+  color: var(--accent);
   font-weight: 600;
+}
+.nav-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.settings-content {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 24px 16px;
+  overflow-y: auto;
+}
+.pane-head {
+  padding: 8px 0 4px;
+}
+.pane-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.pane-desc {
+  margin-top: 2px;
+  font-size: 12px;
   color: var(--text-faint);
 }
 .setting-row {
@@ -444,7 +593,7 @@ const syncStatusText = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 240px;
+  max-width: 320px;
 }
 .slider {
   width: 160px;
@@ -611,5 +760,21 @@ const syncStatusText = computed(() => {
 .settings-version {
   font-size: 12px;
   color: var(--text-faint);
+}
+@media (max-width: 600px) {
+  .settings-main {
+    flex-direction: column;
+  }
+  .settings-nav {
+    width: auto;
+    flex-direction: row;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 6px 8px;
+  }
+  .nav-item {
+    width: auto;
+    flex: none;
+  }
 }
 </style>

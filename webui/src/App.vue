@@ -31,6 +31,7 @@ import DialogHost from '@/components/DialogHost.vue'
 import ContextMenu from '@/components/ContextMenu.vue'
 import ToastHost from '@/components/ToastHost.vue'
 import SettingsDialog from '@/components/SettingsDialog.vue'
+import ShortcutsDialog from '@/components/ShortcutsDialog.vue'
 import AuthDialog from '@/components/AuthDialog.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import UpdateOverlay from '@/components/UpdateOverlay.vue'
@@ -288,6 +289,7 @@ onBeforeUnmount(() => {
     <StatusBar />
     <QuickOpen v-if="ui.quickOpenVisible" />
     <SettingsDialog />
+    <ShortcutsDialog />
     <AuthDialog />
     <ProfileDialog />
     <DialogHost />

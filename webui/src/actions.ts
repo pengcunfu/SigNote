@@ -58,6 +58,10 @@ export function toggleSidebar(): void {
   void app.updateSettings({ sidebarVisible: !app.settings.sidebarVisible })
 }
 
+export function toggleTerminal(): void {
+  useUiStore().toggleTerminal()
+}
+
 export function adjustFontSize(delta: number): void {
   const app = useAppStore()
   const next = delta === 0 ? 16 : Math.min(32, Math.max(12, app.settings.fontSize + delta))

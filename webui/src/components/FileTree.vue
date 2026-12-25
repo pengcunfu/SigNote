@@ -4,6 +4,7 @@ import type { FileEntry } from '@/bridge/contracts'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
+import { FILE_TREE_DRAG_MIME, type FileTreeDragPayload } from '@/utils/drag'
 
 const props = defineProps<{ dir: string; depth: number }>()
 
@@ -51,6 +52,15 @@ async function newNoteIn(dir: string): Promise<void> {
   const path = await workspace.createNote(dir)
   if (path) await tabs.openFile(path)
 }
+
+function onDragStart(event: DragEvent, entry: FileEntry): void {
+  const dataTransfer = event.dataTransfer
+  if (!dataTransfer) return
+  const payload: FileTreeDragPayload = { path: entry.path, name: entry.name, isDir: entry.isDir }
+  dataTransfer.effectAllowed = 'copy'
+  dataTransfer.setData(FILE_TREE_DRAG_MIME, JSON.stringify(payload))
+  dataTransfer.setData('text/plain', entry.path)
+}
 </script>
 
 <template>
@@ -61,8 +71,10 @@ async function newNoteIn(dir: string): Promise<void> {
         :class="{ active: !entry.isDir && entry.path === activePath }"
         :style="{ paddingLeft: 8 + depth * 14 + 'px' }"
         :title="entry.path"
+        draggable="true"
         @click="onEntryClick(entry)"
         @contextmenu.prevent="onContextMenu($event, entry)"
+        @dragstart="onDragStart($event, entry)"
       >
         <span class="ft-chevron" :class="{ open: entry.isDir && isExpanded(entry.path), hidden: !entry.isDir }">
           <svg width="10" height="10" viewBox="0 0 10 10">

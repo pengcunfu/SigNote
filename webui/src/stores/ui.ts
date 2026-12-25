@@ -39,6 +39,9 @@ export const useUiStore = defineStore('ui', () => {
   const authVisible = ref(false)
   const profileVisible = ref(false)
   const sidebarTab = ref<SidebarTab>('files')
+  /** 右侧 Claude Code 终端面板：首次打开后保持挂载，隐藏时保留终端会话 */
+  const terminalVisible = ref(false)
+  const terminalMounted = ref(false)
   /** 每次自增让搜索面板聚焦输入框 */
   const searchFocusTick = ref(0)
   /** 每次自增让查找栏聚焦输入框 */
@@ -108,6 +111,15 @@ export const useUiStore = defineStore('ui', () => {
     current?.resolve(result)
   }
 
+  function setTerminalVisible(visible: boolean): void {
+    terminalVisible.value = visible
+    if (visible) terminalMounted.value = true
+  }
+
+  function toggleTerminal(): void {
+    setTerminalVisible(!terminalVisible.value)
+  }
+
   return {
     toasts,
     contextMenu,
@@ -118,6 +130,8 @@ export const useUiStore = defineStore('ui', () => {
     authVisible,
     profileVisible,
     sidebarTab,
+    terminalVisible,
+    terminalMounted,
     searchFocusTick,
     findFocusTick,
     toast,
@@ -127,5 +141,7 @@ export const useUiStore = defineStore('ui', () => {
     alert,
     prompt,
     closeDialog,
+    setTerminalVisible,
+    toggleTerminal,
   }
 })

@@ -64,6 +64,7 @@ const groups: ShortcutGroup[] = [
     items: [
       { label: '切换源码模式', keys: ['Ctrl+/'] },
       { label: '切换侧边栏', keys: ['Ctrl+Shift+L'] },
+      { label: 'Claude Code 终端', keys: ['Ctrl+`'] },
       { label: '增大字号', keys: ['Ctrl+='] },
       { label: '减小字号', keys: ['Ctrl+-'] },
       { label: '重置字号', keys: ['Ctrl+0'] },

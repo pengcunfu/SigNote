@@ -386,6 +386,9 @@
     box.hidden = false;
   }
 
+  // 部署在反向代理子路径（如 /signote/admin）下时，API 请求需要带上路径前缀
+  const API_BASE = location.pathname.replace(/\/admin\/?$/, '');
+
   async function api(path, options) {
     const opts = Object.assign({ method: 'GET', headers: {} }, options || {});
     opts.headers = Object.assign({}, opts.headers);
@@ -396,7 +399,7 @@
     }
     let response;
     try {
-      response = await fetch(path, opts);
+      response = await fetch(API_BASE + path, opts);
     } catch (error) {
       throw new Error('无法连接服务器：' + (error && error.message ? error.message : error));
     }

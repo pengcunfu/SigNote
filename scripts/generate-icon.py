@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Generate SigNote app icon (SigNote/Resources/icon.ico) with Pillow.
 
-图形：琥珀色圆角盒体 + 一张带折角的白色纸页 + 深色文字线条，呼应「燧岚」的暖色火种意象。
+图形沿用燧岚工具箱的平面 Logo（圆角方形 + 终端提示符 >_），背景色改为橙色 #F97316。
 """
 import os
 import struct
@@ -12,11 +12,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'SigNote', 'Resources', 'icon.ico')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
-AMBER = (0xF5, 0x9E, 0x0B, 255)      # 盒体
-AMBER_DEEP = (0xD9, 0x77, 0x06, 255)  # 底部暗部
-PAPER = (0xFF, 0xFB, 0xF1, 255)       # 纸页
-INK = (0x3F, 0x3A, 0x32, 255)         # 文字线条
-ACCENT = (0xB4, 0x53, 0x09, 255)      # 标题强调线
+AMBER = (0xF9, 0x73, 0x16, 255)  # 盒体背景（橙色）
+PAPER = (0xFF, 0xFB, 0xF1, 255)  # 提示符箭头
+INK = (0x7C, 0x2D, 0x12, 255)    # 提示符下划线（橙底上用深色保证对比度）
+
+
+def _stroke(d, points, width, fill, k):
+    w = max(1, int(round(width * k)))
+    d.line([(x * k, y * k) for x, y in points], fill=fill, width=w, joint='curve')
+    r = w / 2.0
+    for x, y in points:
+        d.ellipse([x * k - r, y * k - r, x * k + r, y * k + r], fill=fill)
 
 
 def draw_logo(size):
@@ -27,28 +33,16 @@ def draw_logo(size):
     d = ImageDraw.Draw(img)
     k = s / 64.0
 
-    def px(v):
-        return v * k
-
-    # 圆角盒体
+    # 圆角盒体（直接作为图标外形）
     d.rounded_rectangle([0, 0, s - 1, s - 1], radius=15 * k, fill=AMBER)
-    # 底部暗部（下半圆角内）
-    d.rounded_rectangle([0, px(38), s - 1, s - 1], radius=15 * k, fill=AMBER_DEEP)
-    d.rectangle([0, px(38), s - 1, px(50)], fill=AMBER_DEEP)
-    d.rounded_rectangle([0, 0, s - 1, s - 1], radius=15 * k, outline=None)
 
-    # 纸页（带折角）
-    page = [(17, 11), (40, 11), (48, 19), (48, 53), (17, 53)]
-    d.polygon([(px(x), px(y)) for x, y in page], fill=PAPER)
-    # 折角
-    fold = [(40, 11), (40, 19), (48, 19)]
-    d.polygon([(px(x), px(y)) for x, y in fold], fill=(0xE8, 0xDF, 0xCE, 255))
-
-    # 标题线（深琥珀）与正文线
-    w = 2.6 * k
-    d.rounded_rectangle([px(22), px(22), px(37), px(22) + w], radius=w / 2, fill=ACCENT)
-    for i, (y, right) in enumerate([(29, 43), (35, 43), (41, 38)]):
-        d.rounded_rectangle([px(22), px(y), px(right), px(y) + w * 0.72], radius=w / 2, fill=INK)
+    if size <= 24:
+        # 小尺寸：放大提示符、加粗描边，保证 16px 下仍可辨认
+        _stroke(d, [(14, 19), (30, 32), (14, 45)], 7.5, PAPER, k)
+        _stroke(d, [(36, 45), (50, 45)], 7.5, INK, k)
+    else:
+        _stroke(d, [(16, 20), (30, 32), (16, 44)], 6.2, PAPER, k)
+        _stroke(d, [(36, 44), (48, 44)], 6.2, INK, k)
 
     return img.resize((size, size), Image.LANCZOS)
 

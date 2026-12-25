@@ -166,12 +166,31 @@ export interface UpdateProgressEvent {
   stage: 'downloading' | 'installing'
 }
 
+export interface TerminalStartResult {
+  sessionId: number
+  cwd: string
+  command: string
+}
+
+export interface TerminalDataEvent {
+  sessionId: number
+  /** Base64 编码的终端输出字节，前端解码为 Uint8Array 后写入 xterm.js */
+  data: string
+}
+
+export interface TerminalExitEvent {
+  sessionId: number
+  exitCode: number
+}
+
 export interface EventMap {
   'window.stateChanged': WindowStateEvent
   'window.closeRequested': Record<string, never>
   'files.changed': FilesChangedEvent
   'sync.status': SyncStatus
   'update.progress': UpdateProgressEvent
+  'terminal.data': TerminalDataEvent
+  'terminal.exit': TerminalExitEvent
 }
 
 export interface MethodMap {
@@ -235,6 +254,11 @@ export interface MethodMap {
   'update.check': { params: undefined; result: UpdateCheckResult }
   'update.install': { params: { version?: string } | undefined; result: UpdateInstallResult }
   'update.rollback': { params: undefined; result: { ok: boolean } }
+
+  'terminal.start': { params: { cols: number; rows: number }; result: TerminalStartResult }
+  'terminal.write': { params: { sessionId: number; data: string }; result: { ok: boolean } }
+  'terminal.resize': { params: { sessionId: number; cols: number; rows: number }; result: { ok: boolean } }
+  'terminal.stop': { params: { sessionId: number }; result: { ok: boolean } }
 }
 
 export type Method = keyof MethodMap

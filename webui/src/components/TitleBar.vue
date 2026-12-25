@@ -18,6 +18,7 @@ import {
   showShortcuts,
   syncNowWithToast,
   toggleSidebar,
+  toggleTerminal,
 } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
@@ -158,6 +159,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: '文件夹搜索', disabled: !hasWorkspace.value, action: () => showSidebar('search') },
       { label: '文档大纲', action: () => showSidebar('outline') },
       { separator: true },
+      { label: 'Claude Code 终端', shortcut: 'Ctrl+`', checked: ui.terminalVisible, action: () => toggleTerminal() },
       { label: '源码模式', shortcut: 'Ctrl+/', disabled: !hasTab.value, checked: isSource.value, action: () => toggleMode() },
       { label: app.isDark ? '切换到浅色主题' : '切换到深色主题', action: () => void app.toggleTheme() },
       { separator: true },
@@ -271,6 +273,19 @@ function close(): void {
       </div>
     </nav>
     <div class="spacer" />
+    <button
+      class="ai-chip titlebar-interactive"
+      :class="{ on: ui.terminalVisible }"
+      title="打开 / 收起 AI 助手（Claude Code 终端，Ctrl+`）"
+      @mousedown.prevent
+      @click="toggleTerminal()"
+    >
+      <svg width="14" height="14" viewBox="0 0 16 16">
+        <path d="M7.4 2.2l1.3 3.7 3.7 1.3-3.7 1.3-1.3 3.7-1.3-3.7-3.7-1.3 3.7-1.3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+        <path d="M12.6 1.8v2.4M11.4 3h2.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+      </svg>
+      <span>AI 助手</span>
+    </button>
     <button
       class="account-chip titlebar-interactive"
       :class="{ on: sync.status.loggedIn }"
@@ -436,6 +451,29 @@ function close(): void {
   color: var(--text-muted);
   font-size: 12px;
   flex: none;
+}
+.ai-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px 0 7px;
+  margin-right: 2px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 12px;
+  flex: none;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.ai-chip:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+.ai-chip.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .account-chip:hover {
   background: var(--bg-hover);

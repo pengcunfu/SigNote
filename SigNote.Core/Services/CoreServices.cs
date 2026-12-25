@@ -4,6 +4,7 @@ using SigNote.Core.Search.Services;
 using SigNote.Core.Session.Services;
 using SigNote.Core.Settings.Services;
 using SigNote.Core.Sync.Services;
+using SigNote.Core.Terminal.Services;
 using SigNote.Core.Workspaces.Services;
 
 namespace SigNote.Core.Services;
@@ -19,6 +20,7 @@ public static class CoreServices
     public static SessionStore Session { get; private set; } = null!;
     public static WindowStateStore WindowStates { get; private set; } = null!;
     public static SyncService Sync { get; private set; } = null!;
+    public static ClaudeTerminalService Terminal { get; private set; } = null!;
 
     public static void Initialize()
     {
@@ -31,10 +33,12 @@ public static class CoreServices
         Session = new SessionStore();
         WindowStates = new WindowStateStore();
         Sync = new SyncService();
+        Terminal = new ClaudeTerminalService();
     }
 
     public static void Shutdown()
     {
+        try { Terminal?.Dispose(); } catch { }
         try { Watchers?.Dispose(); } catch { }
         try { Sync?.Dispose(); } catch { }
     }

@@ -12,6 +12,7 @@ using SigNote.Core.Services;
 using SigNote.Core.Session.Services;
 using SigNote.Core.Settings.Services;
 using SigNote.Core.Sync.Models;
+using SigNote.Core.Terminal.Models;
 using SigNote.Core.Workspaces.Models;
 using SigNote.Host.Infrastructure;
 
@@ -51,6 +52,8 @@ internal sealed class WebShellBridge : IDisposable
 
         CoreServices.Watchers.Changed += OnFilesChanged;
         CoreServices.Sync.StatusChanged += OnSyncStatusChanged;
+        CoreServices.Terminal.DataReceived += OnTerminalData;
+        CoreServices.Terminal.Exited += OnTerminalExit;
         Workspace? current = CoreServices.Workspaces.Current;
         if (current is not null && Directory.Exists(current.Path))
             CoreServices.Watchers.Watch(current.Id, current.Path);
@@ -115,6 +118,16 @@ internal sealed class WebShellBridge : IDisposable
     private void OnSyncStatusChanged(SyncStatus status)
     {
         PostEvent("sync.status", status);
+    }
+
+    private void OnTerminalData(TerminalDataEvent payload)
+    {
+        PostEvent("terminal.data", payload);
+    }
+
+    private void OnTerminalExit(TerminalExitEvent payload)
+    {
+        PostEvent("terminal.exit", payload);
     }
 
     private static void ScheduleSync()
@@ -584,6 +597,48 @@ internal sealed class WebShellBridge : IDisposable
                 return CoreServices.Sync.GetStatus(current?.Id);
             }
 
+            case "terminal.start":
+            {
+                Workspace? workspace = CoreServices.Workspaces.Current;
+                string? cwd = workspace is not null && Directory.Exists(workspace.Path) ? workspace.Path : null;
+                int cols = (int)GetLong(parameters, "cols");
+                int rows = (int)GetLong(parameters, "rows");
+                return CoreServices.Terminal.Start(cwd, cols, rows);
+            }
+
+            case "terminal.write":
+            {
+                int sessionId = (int)GetLong(parameters, "sessionId");
+                byte[] data;
+                try
+                {
+                    data = Convert.FromBase64String(GetString(parameters, "data") ?? "");
+                }
+                catch (FormatException)
+                {
+                    throw new InvalidOperationException("终端输入数据格式无效");
+                }
+                return new { ok = CoreServices.Terminal.Write(sessionId, data) };
+            }
+
+            case "terminal.resize":
+            {
+                int sessionId = (int)GetLong(parameters, "sessionId");
+                return new
+                {
+                    ok = CoreServices.Terminal.Resize(
+                        sessionId,
+                        (int)GetLong(parameters, "cols"),
+                        (int)GetLong(parameters, "rows")),
+                };
+            }
+
+            case "terminal.stop":
+            {
+                CoreServices.Terminal.Stop((int)GetLong(parameters, "sessionId"));
+                return new { ok = true };
+            }
+
             case "sync.now":
             {
                 Workspace workspace = RequireWorkspace();
@@ -715,6 +770,9 @@ internal sealed class WebShellBridge : IDisposable
         _disposed = true;
         try { CoreServices.Watchers.Changed -= OnFilesChanged; } catch { }
         try { CoreServices.Sync.StatusChanged -= OnSyncStatusChanged; } catch { }
+        try { CoreServices.Terminal.DataReceived -= OnTerminalData; } catch { }
+        try { CoreServices.Terminal.Exited -= OnTerminalExit; } catch { }
+        try { CoreServices.Terminal.Stop(); } catch { }
         try { _core.WebMessageReceived -= OnWebMessageReceived; } catch { }
     }
 }

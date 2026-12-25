@@ -35,6 +35,7 @@ import ShortcutsDialog from '@/components/ShortcutsDialog.vue'
 import AuthDialog from '@/components/AuthDialog.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import UpdateOverlay from '@/components/UpdateOverlay.vue'
+import TerminalPanel from '@/components/TerminalPanel.vue'
 
 const app = useAppStore()
 const ui = useUiStore()
@@ -169,6 +170,16 @@ function onKeyDown(event: KeyboardEvent): void {
   if (!mod) return
   if (ui.dialog || ui.quickOpenVisible) return
 
+  // Ctrl+` 全局切换右侧 Claude Code 终端（终端获得焦点时也响应）
+  if (event.code === 'Backquote' && !event.shiftKey) {
+    event.preventDefault()
+    ui.toggleTerminal()
+    return
+  }
+  // 终端聚焦时其余快捷键交给终端自身处理
+  const targetEl = event.target as HTMLElement | null
+  if (targetEl?.closest?.('.terminal-panel')) return
+
   const key = event.key.toLowerCase()
   const editable = isEditableTarget(event.target)
 
@@ -285,6 +296,7 @@ onBeforeUnmount(() => {
           <WelcomeView v-if="tabs.tabs.length === 0" />
         </div>
       </main>
+      <TerminalPanel v-if="ui.terminalMounted" v-show="ui.terminalVisible" />
     </div>
     <StatusBar />
     <QuickOpen v-if="ui.quickOpenVisible" />

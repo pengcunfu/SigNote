@@ -243,6 +243,12 @@ class MockTransport implements Transport {
       case 'update.install':
       case 'update.rollback':
         throw new Error('浏览器预览模式不支持自动更新')
+      case 'terminal.start':
+        throw new Error('浏览器预览模式不支持 Claude Code 终端')
+      case 'terminal.write':
+      case 'terminal.resize':
+      case 'terminal.stop':
+        return { ok: true }
       case 'sync.spaces':
         return { items: [] }
       case 'sync.login':

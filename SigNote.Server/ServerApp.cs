@@ -86,7 +86,8 @@ public static class ServerApp
 
         bool RegistrationAllowed() => options.AllowRegistration && db.GetBoolSetting("allowRegistration", true);
 
-        app.MapGet("/", () => Results.Redirect("/admin"));
+        // 相对跳转：部署在反向代理子路径（如 /signote/）下时仍指向 {prefix}/admin
+        app.MapGet("/", () => Results.Redirect("admin"));
         app.MapGet("/admin", () => Results.Text(AdminPage.Html, "text/html", Encoding.UTF8));
 
         app.MapGet("/api/health", () => Results.Json(new

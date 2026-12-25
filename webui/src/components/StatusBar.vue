@@ -115,6 +115,17 @@ function toggleMode(): void {
         <span class="status-sep" />
         <span class="status-item save-state" :class="saveState.kind">{{ saveState.text }}</span>
       </template>
+      <button
+        class="status-btn"
+        :class="{ active: ui.terminalVisible }"
+        title="Claude Code 终端 (Ctrl+`)"
+        @click="ui.toggleTerminal()"
+      >
+        <svg width="14" height="14" viewBox="0 0 16 16">
+          <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2" />
+          <path d="M4.5 6l2 2-2 2M8.2 10h3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+      </button>
       <button class="status-btn" :title="app.isDark ? '切换到浅色主题' : '切换到深色主题'" @click="app.toggleTheme()">
         <svg v-if="!app.isDark" width="14" height="14" viewBox="0 0 16 16">
           <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.3" />

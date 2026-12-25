@@ -39,13 +39,17 @@ public sealed class SyncService : IDisposable
         _client = client ?? new SyncClient();
     }
 
-    /// <summary>由 .env / 环境变量配置的云端备份服务器地址（SIGNOTE_SYNC_SERVER_URL，兼容 SIGNOTE_SERVER_URL）。</summary>
+    /// <summary>在线版默认的云端备份服务器地址（.env / 环境变量未配置时使用）。</summary>
+    public const string DefaultServerUrl = "https://notes.sigxor.cn";
+
+    /// <summary>由 .env / 环境变量配置的云端备份服务器地址（SIGNOTE_SYNC_SERVER_URL，兼容 SIGNOTE_SERVER_URL；未配置时回退在线版默认地址）。</summary>
     public static string GetConfiguredServerUrl()
     {
         string? url = Environment.GetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL");
         if (string.IsNullOrWhiteSpace(url))
             url = Environment.GetEnvironmentVariable("SIGNOTE_SERVER_URL");
-        return (url ?? "").Trim();
+        url = (url ?? "").Trim();
+        return url.Length > 0 ? url : DefaultServerUrl;
     }
 
     public SyncStatus GetStatus(string? workspaceId)

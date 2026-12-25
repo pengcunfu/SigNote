@@ -2,7 +2,7 @@
 
 本文件记录 SigNote 的用户可见变更。格式参考 Keep a Changelog；版本号与根目录 `VERSION`、`SigNote/SigNote.csproj` 保持一致（`make verify` 校验）。每次程序更新都必须在此记录本次实际变更。
 
-## [Unreleased]
+## [0.4.0] - 2026-12-25
 
 ### 新增
 
@@ -14,6 +14,7 @@
 
 ### 变更
 
+- **在线版默认云端备份服务**：未在 `.env` 或环境变量中配置 `SIGNOTE_SYNC_SERVER_URL` / `SIGNOTE_SERVER_URL` 时，客户端默认连接在线版服务 `https://notes.sigxor.cn`（管理后台 `https://notes.sigxor.cn/admin`），安装或自动更新后可直接注册 / 登录并开启云端备份；仍可通过 `.env` 覆盖为自托管地址
 - **自研 AI 助手替代 Claude Code 终端**：右侧 AI 助手改为内置自研 Agent，不再依赖外部 `claude` 命令与终端渲染；可在「设置 → AI 助手」中配置 DeepSeek、通义千问、智谱 GLM、Kimi、OpenAI、硅基流动或自定义 OpenAI 兼容接口的 Base URL、API Key、模型与温度（API Key 只保存在本机 `ai.json`，也支持 `SIGNOTE_AI_API_KEY` / `SIGNOTE_AI_BASE_URL` / `SIGNOTE_AI_MODEL` 环境变量覆盖），支持流式回复与 Markdown 渲染、停止回复、开始新对话、按工作区保存历史对话；内置笔记工具可列出、读取、搜索、新建、追加与重命名工作区内的笔记（修改保留原编码与换行，删除移入系统回收站，所有路径做工作区越界校验），自动携带当前打开的笔记作为上下文，支持从文件树拖入文件引用相对路径
 
 ### 修复

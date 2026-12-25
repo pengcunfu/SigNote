@@ -741,3 +741,30 @@ public class SyncEndToEndTests : IAsyncLifetime
         await Assert.ThrowsAsync<SyncApiException>(() => client.LoginAsync(_url, "alice", "wrong-password"));
     }
 }
+
+public class SyncServerUrlTests
+{
+    [Fact]
+    public void GetConfiguredServerUrl_DefaultsToOnlineServer_AndHonorsOverrides()
+    {
+        string? previousSync = Environment.GetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL");
+        string? previousServer = Environment.GetEnvironmentVariable("SIGNOTE_SERVER_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL", null);
+            Environment.SetEnvironmentVariable("SIGNOTE_SERVER_URL", null);
+            Assert.Equal("https://notes.sigxor.cn", SyncService.GetConfiguredServerUrl());
+
+            Environment.SetEnvironmentVariable("SIGNOTE_SERVER_URL", "https://self-hosted.example");
+            Assert.Equal("https://self-hosted.example", SyncService.GetConfiguredServerUrl());
+
+            Environment.SetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL", "https://sync.example/");
+            Assert.Equal("https://sync.example/", SyncService.GetConfiguredServerUrl());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SIGNOTE_SYNC_SERVER_URL", previousSync);
+            Environment.SetEnvironmentVariable("SIGNOTE_SERVER_URL", previousServer);
+        }
+    }
+}

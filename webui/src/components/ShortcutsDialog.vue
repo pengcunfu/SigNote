@@ -20,8 +20,9 @@ const groups: ShortcutGroup[] = [
     title: '文件',
     items: [
       { label: '新建笔记', keys: ['Ctrl+N'] },
-      { label: '打开文件', keys: ['Ctrl+O'] },
-      { label: '打开文件夹', keys: ['Ctrl+Shift+O'] },
+      { label: '导入文件', keys: ['Ctrl+O'] },
+      { label: '新建工作区', keys: ['Ctrl+Shift+N'] },
+      { label: '导入文件夹', keys: ['Ctrl+Shift+O'] },
       { label: '保存', keys: ['Ctrl+S'] },
       { label: '关闭标签', keys: ['Ctrl+W'] },
       { label: '切换标签', keys: ['Ctrl+Tab'] },
@@ -64,7 +65,7 @@ const groups: ShortcutGroup[] = [
     items: [
       { label: '切换源码模式', keys: ['Ctrl+/'] },
       { label: '切换侧边栏', keys: ['Ctrl+Shift+L'] },
-      { label: 'Claude Code 终端', keys: ['Ctrl+`'] },
+      { label: 'AI 助手', keys: ['Ctrl+`'] },
       { label: '增大字号', keys: ['Ctrl+='] },
       { label: '减小字号', keys: ['Ctrl+-'] },
       { label: '重置字号', keys: ['Ctrl+0'] },

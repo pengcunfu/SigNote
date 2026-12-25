@@ -6,13 +6,13 @@ using System.Text.Json.Serialization;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using SigNote.Core;
+using SigNote.Core.Ai.Models;
 using SigNote.Core.Documents.Models;
 using SigNote.Core.Files.Services;
 using SigNote.Core.Services;
 using SigNote.Core.Session.Services;
 using SigNote.Core.Settings.Services;
 using SigNote.Core.Sync.Models;
-using SigNote.Core.Terminal.Models;
 using SigNote.Core.Workspaces.Models;
 using SigNote.Host.Infrastructure;
 
@@ -52,11 +52,13 @@ internal sealed class WebShellBridge : IDisposable
 
         CoreServices.Watchers.Changed += OnFilesChanged;
         CoreServices.Sync.StatusChanged += OnSyncStatusChanged;
-        CoreServices.Terminal.DataReceived += OnTerminalData;
-        CoreServices.Terminal.Exited += OnTerminalExit;
-        Workspace? current = CoreServices.Workspaces.Current;
-        if (current is not null && Directory.Exists(current.Path))
-            CoreServices.Watchers.Watch(current.Id, current.Path);
+        CoreServices.Ai.TurnEvent += OnAiTurnEvent;
+        // 多工作区：启动时监听所有已登记且仍存在的文件夹，事件按 workspaceId 路由到界面
+        foreach (Workspace workspace in CoreServices.Workspaces.ListRecent())
+        {
+            if (Directory.Exists(workspace.Path))
+                CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
+        }
     }
 
     public Task Ready => _ready.Task;
@@ -103,9 +105,6 @@ internal sealed class WebShellBridge : IDisposable
 
     private void OnFilesChanged(FileWatcherService.ChangeEvent change)
     {
-        Workspace? current = CoreServices.Workspaces.Current;
-        if (current is null || change.WorkspaceId != current.Id)
-            return;
         PostEvent("files.changed", new
         {
             workspaceId = change.WorkspaceId,
@@ -120,21 +119,15 @@ internal sealed class WebShellBridge : IDisposable
         PostEvent("sync.status", status);
     }
 
-    private void OnTerminalData(TerminalDataEvent payload)
+    private void OnAiTurnEvent(AiTurnEvent payload)
     {
-        PostEvent("terminal.data", payload);
+        PostEvent("ai.turn", payload);
     }
 
-    private void OnTerminalExit(TerminalExitEvent payload)
+    private static void ScheduleSync(Workspace workspace)
     {
-        PostEvent("terminal.exit", payload);
-    }
-
-    private static void ScheduleSync()
-    {
-        Workspace? current = CoreServices.Workspaces.Current;
-        if (current is not null && Directory.Exists(current.Path))
-            CoreServices.Sync.ScheduleSync(current.Id, current.Path);
+        if (Directory.Exists(workspace.Path))
+            CoreServices.Sync.ScheduleSync(workspace.Id, workspace.Path);
     }
 
     private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -273,12 +266,39 @@ internal sealed class WebShellBridge : IDisposable
             case "workspace.open":
             {
                 string path = GetString(parameters, "path") ?? "";
-                Workspace? previous = CoreServices.Workspaces.Current;
                 Workspace workspace = CoreServices.Workspaces.Open(path);
-                if (previous is not null && previous.Id != workspace.Id)
-                    CoreServices.Watchers.Unwatch(previous.Id);
                 CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
-                ScheduleSync();
+                ScheduleSync(workspace);
+                await CoreServices.Sync.EnsureAutoBackupAsync(workspace.Id, workspace.Path, workspace.Name);
+                return workspace;
+            }
+
+            case "workspace.create":
+            {
+                string name = GetString(parameters, "name") ?? "";
+                Workspace workspace = CoreServices.Workspaces.Create(name);
+                CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
+                ScheduleSync(workspace);
+                await CoreServices.Sync.EnsureAutoBackupAsync(workspace.Id, workspace.Path, workspace.Name);
+                return workspace;
+            }
+
+            case "workspace.importFolder":
+            {
+                string path = GetString(parameters, "path") ?? "";
+                Workspace workspace = CoreServices.Workspaces.ImportFolder(path);
+                CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
+                ScheduleSync(workspace);
+                await CoreServices.Sync.EnsureAutoBackupAsync(workspace.Id, workspace.Path, workspace.Name);
+                return workspace;
+            }
+
+            case "workspace.activate":
+            {
+                string id = GetString(parameters, "id") ?? "";
+                Workspace workspace = CoreServices.Workspaces.Activate(id);
+                CoreServices.Watchers.Watch(workspace.Id, workspace.Path);
+                ScheduleSync(workspace);
                 await CoreServices.Sync.EnsureAutoBackupAsync(workspace.Id, workspace.Path, workspace.Name);
                 return workspace;
             }
@@ -287,21 +307,30 @@ internal sealed class WebShellBridge : IDisposable
             {
                 Workspace? current = CoreServices.Workspaces.Current;
                 if (current is not null)
-                    CoreServices.Watchers.Unwatch(current.Id);
+                    CoreServices.Sync.ClearActiveWorkspace(current.Id);
                 CoreServices.Workspaces.Close();
-                CoreServices.Sync.ClearActiveWorkspace();
                 return new { ok = true };
             }
 
             case "workspace.recent":
-                return new { items = CoreServices.Workspaces.ListRecent() };
+                return new
+                {
+                    items = CoreServices.Workspaces.ListRecent(),
+                    currentId = CoreServices.Workspaces.Current?.Id,
+                };
+
+            case "workspace.rename":
+            {
+                string id = GetString(parameters, "id") ?? "";
+                string name = GetString(parameters, "name") ?? "";
+                return CoreServices.Workspaces.Rename(id, name);
+            }
 
             case "workspace.removeRecent":
             {
                 string id = GetString(parameters, "id") ?? "";
-                Workspace? current = CoreServices.Workspaces.Current;
-                if (current is not null && current.Id == id)
-                    CoreServices.Watchers.Unwatch(id);
+                CoreServices.Watchers.Unwatch(id);
+                CoreServices.Sync.ClearActiveWorkspace(id);
                 CoreServices.Workspaces.RemoveRecent(id);
                 return new { ok = true };
             }
@@ -316,10 +345,10 @@ internal sealed class WebShellBridge : IDisposable
                 {
                     var dialog = new Microsoft.Win32.OpenFolderDialog
                     {
-                        Title = GetString(parameters, "title") ?? "选择笔记文件夹",
+                        Title = GetString(parameters, "title") ?? "选择要导入的文件夹",
                         Multiselect = false,
                     };
-                    string? initial = CoreServices.Workspaces.Current?.Path;
+                    string? initial = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                     if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
                         dialog.InitialDirectory = initial;
                     bool? ok = dialog.ShowDialog(_window);
@@ -331,24 +360,24 @@ internal sealed class WebShellBridge : IDisposable
                 }
             }
 
-            case "document.pickFile":
+            case "document.pickFiles":
             {
                 if (_filePickerOpen)
-                    return new { path = (string?)null };
+                    return new { paths = Array.Empty<string>() };
                 _filePickerOpen = true;
                 try
                 {
                     var dialog = new Microsoft.Win32.OpenFileDialog
                     {
-                        Title = GetString(parameters, "title") ?? "打开笔记",
-                        Multiselect = false,
+                        Title = GetString(parameters, "title") ?? "选择要导入的文件",
+                        Multiselect = true,
                         Filter = "Markdown 与文本文件 (*.md;*.markdown;*.txt)|*.md;*.markdown;*.mdown;*.mkd;*.mkdn;*.txt|所有文件 (*.*)|*.*",
                     };
-                    string? initial = CoreServices.Workspaces.Current?.Path;
+                    string? initial = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                     if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
                         dialog.InitialDirectory = initial;
                     bool? ok = dialog.ShowDialog(_window);
-                    return new { path = ok == true ? dialog.FileName : null };
+                    return new { paths = ok == true ? dialog.FileNames : Array.Empty<string>() };
                 }
                 finally
                 {
@@ -358,50 +387,61 @@ internal sealed class WebShellBridge : IDisposable
 
             case "files.tree":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string dir = GetString(parameters, "dir") ?? "";
                 return new { entries = WorkspaceFileService.ListDirectory(workspace.Path, dir) };
             }
 
             case "files.listAll":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 return new { files = WorkspaceFileService.ListAllNotes(workspace.Path) };
             }
 
             case "files.create":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string parent = GetString(parameters, "parent") ?? "";
                 string name = GetString(parameters, "name") ?? "";
                 string kind = GetString(parameters, "kind") ?? "file";
                 string path = WorkspaceFileService.Create(workspace.Path, parent, name, kind == "dir");
-                ScheduleSync();
+                ScheduleSync(workspace);
                 return new { path };
+            }
+
+            case "files.import":
+            {
+                Workspace workspace = RequireWorkspace(parameters);
+                string parent = GetString(parameters, "parent") ?? "";
+                List<string> sources = GetStringArray(parameters, "paths");
+                List<string> imported = WorkspaceFileService.ImportFiles(workspace.Path, parent, sources);
+                if (imported.Count > 0)
+                    ScheduleSync(workspace);
+                return new { paths = imported };
             }
 
             case "files.rename":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string path = GetString(parameters, "path") ?? "";
                 string newName = GetString(parameters, "newName") ?? "";
                 string renamed = WorkspaceFileService.Rename(workspace.Path, path, newName);
-                ScheduleSync();
+                ScheduleSync(workspace);
                 return new { path = renamed };
             }
 
             case "files.delete":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string path = GetString(parameters, "path") ?? "";
                 WorkspaceFileService.Delete(workspace.Path, path, recycle: true);
-                ScheduleSync();
+                ScheduleSync(workspace);
                 return new { ok = true };
             }
 
             case "files.reveal":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string rel = GetString(parameters, "path") ?? "";
                 string full = WorkspaceFileService.ResolvePath(workspace.Path, rel);
                 RevealInExplorer(full, isFile: File.Exists(full));
@@ -410,7 +450,7 @@ internal sealed class WebShellBridge : IDisposable
 
             case "files.search":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string query = GetString(parameters, "query") ?? "";
                 bool caseSensitive = GetBool(parameters, "caseSensitive");
                 return CoreServices.Search.Search(workspace.Path, query, caseSensitive);
@@ -418,13 +458,13 @@ internal sealed class WebShellBridge : IDisposable
 
             case "document.read":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 return CoreServices.Documents.Read(workspace.Path, GetString(parameters, "path") ?? "");
             }
 
             case "document.save":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 DocumentSaveResult saved = CoreServices.Documents.Save(
                     workspace.Path,
                     GetString(parameters, "path") ?? "",
@@ -434,13 +474,13 @@ internal sealed class WebShellBridge : IDisposable
                     GetString(parameters, "encoding") ?? "utf-8",
                     GetBool(parameters, "force"));
                 if (saved.Ok)
-                    ScheduleSync();
+                    ScheduleSync(workspace);
                 return saved;
             }
 
             case "document.stat":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 string rel = GetString(parameters, "path") ?? "";
                 string full;
                 try
@@ -533,8 +573,8 @@ internal sealed class WebShellBridge : IDisposable
 
             case "sync.status":
             {
-                Workspace? current = CoreServices.Workspaces.Current;
-                return CoreServices.Sync.GetStatus(current?.Id);
+                Workspace? target = OptionalWorkspace(parameters);
+                return CoreServices.Sync.GetStatus(target?.Id);
             }
 
             case "sync.login":
@@ -564,7 +604,7 @@ internal sealed class WebShellBridge : IDisposable
 
             case "sync.bind":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 var space = new SyncSpaceInfo
                 {
                     Id = GetString(parameters, "spaceId") ?? "",
@@ -576,72 +616,84 @@ internal sealed class WebShellBridge : IDisposable
 
             case "sync.unbind":
             {
-                Workspace? current = CoreServices.Workspaces.Current;
-                if (current is not null)
-                    CoreServices.Sync.UnbindSpace(current.Id);
-                return CoreServices.Sync.GetStatus(current?.Id);
+                Workspace? target = OptionalWorkspace(parameters);
+                if (target is not null)
+                    CoreServices.Sync.UnbindSpace(target.Id);
+                return CoreServices.Sync.GetStatus(target?.Id);
             }
 
             case "sync.setAutoSync":
             {
                 bool enabled = GetBool(parameters, "enabled");
                 CoreServices.Sync.SetAutoSync(enabled);
-                Workspace? current = CoreServices.Workspaces.Current;
-                if (current is not null)
+                Workspace? target = OptionalWorkspace(parameters);
+                if (target is not null)
                 {
                     if (enabled)
-                        await CoreServices.Sync.EnsureAutoBackupAsync(current.Id, current.Path, current.Name);
+                        await CoreServices.Sync.EnsureAutoBackupAsync(target.Id, target.Path, target.Name);
                     else
                         CoreServices.Sync.ClearActiveWorkspace();
                 }
-                return CoreServices.Sync.GetStatus(current?.Id);
+                return CoreServices.Sync.GetStatus(target?.Id);
             }
 
-            case "terminal.start":
-            {
-                Workspace? workspace = CoreServices.Workspaces.Current;
-                string? cwd = workspace is not null && Directory.Exists(workspace.Path) ? workspace.Path : null;
-                int cols = (int)GetLong(parameters, "cols");
-                int rows = (int)GetLong(parameters, "rows");
-                return CoreServices.Terminal.Start(cwd, cols, rows);
-            }
+            case "ai.config.get":
+                return CoreServices.Ai.GetConfig();
 
-            case "terminal.write":
+            case "ai.config.update":
             {
-                int sessionId = (int)GetLong(parameters, "sessionId");
-                byte[] data;
-                try
+                var patch = new AiConfigPatch();
+                if (parameters is { } p && p.TryGetProperty("patch", out JsonElement patchElement) && patchElement.ValueKind == JsonValueKind.Object)
                 {
-                    data = Convert.FromBase64String(GetString(parameters, "data") ?? "");
+                    if (patchElement.TryGetProperty("provider", out JsonElement provider) && provider.ValueKind == JsonValueKind.String)
+                        patch.Provider = provider.GetString();
+                    if (patchElement.TryGetProperty("baseUrl", out JsonElement baseUrl) && baseUrl.ValueKind == JsonValueKind.String)
+                        patch.BaseUrl = baseUrl.GetString();
+                    if (patchElement.TryGetProperty("model", out JsonElement model) && model.ValueKind == JsonValueKind.String)
+                        patch.Model = model.GetString();
+                    if (patchElement.TryGetProperty("temperature", out JsonElement temperature) && temperature.ValueKind == JsonValueKind.Number)
+                        patch.Temperature = temperature.GetDouble();
+                    if (patchElement.TryGetProperty("apiKey", out JsonElement apiKey) && apiKey.ValueKind == JsonValueKind.String)
+                        patch.ApiKey = apiKey.GetString();
+                    if (patchElement.TryGetProperty("clearApiKey", out JsonElement clearApiKey) && clearApiKey.ValueKind == JsonValueKind.True)
+                        patch.ClearApiKey = true;
                 }
-                catch (FormatException)
-                {
-                    throw new InvalidOperationException("终端输入数据格式无效");
-                }
-                return new { ok = CoreServices.Terminal.Write(sessionId, data) };
+                return CoreServices.Ai.UpdateConfig(patch);
             }
 
-            case "terminal.resize":
+            case "ai.test":
+                return await CoreServices.Ai.TestAsync().ConfigureAwait(true);
+
+            case "ai.history":
             {
-                int sessionId = (int)GetLong(parameters, "sessionId");
-                return new
-                {
-                    ok = CoreServices.Terminal.Resize(
-                        sessionId,
-                        (int)GetLong(parameters, "cols"),
-                        (int)GetLong(parameters, "rows")),
-                };
+                Workspace? workspace = OptionalWorkspace(parameters);
+                return CoreServices.Ai.GetHistory(workspace?.Id);
             }
 
-            case "terminal.stop":
+            case "ai.send":
             {
-                CoreServices.Terminal.Stop((int)GetLong(parameters, "sessionId"));
+                Workspace? workspace = OptionalWorkspace(parameters);
+                string message = GetString(parameters, "message") ?? "";
+                string? activePath = GetString(parameters, "activePath");
+                return CoreServices.Ai.Send(workspace?.Id, message, activePath);
+            }
+
+            case "ai.stop":
+            {
+                Workspace? workspace = OptionalWorkspace(parameters);
+                return new { ok = CoreServices.Ai.Stop(workspace?.Id) };
+            }
+
+            case "ai.clear":
+            {
+                Workspace? workspace = OptionalWorkspace(parameters);
+                CoreServices.Ai.Clear(workspace?.Id);
                 return new { ok = true };
             }
 
             case "sync.now":
             {
-                Workspace workspace = RequireWorkspace();
+                Workspace workspace = RequireWorkspace(parameters);
                 SyncSummary summary = await CoreServices.Sync.SyncNowAsync(workspace.Id, workspace.Path);
                 return new { summary, status = CoreServices.Sync.GetStatus(workspace.Id) };
             }
@@ -666,8 +718,16 @@ internal sealed class WebShellBridge : IDisposable
         }
     }
 
-    private static Workspace RequireWorkspace() =>
-        CoreServices.Workspaces.Current ?? throw new InvalidOperationException("尚未打开文件夹");
+    private static Workspace? OptionalWorkspace(JsonElement? parameters)
+    {
+        string? id = GetString(parameters, "workspaceId");
+        if (string.IsNullOrWhiteSpace(id))
+            return CoreServices.Workspaces.Current;
+        return CoreServices.Workspaces.Get(id);
+    }
+
+    private static Workspace RequireWorkspace(JsonElement? parameters) =>
+        OptionalWorkspace(parameters) ?? throw new InvalidOperationException("尚未打开工作区");
 
     private static void RevealInExplorer(string full, bool isFile)
     {
@@ -717,6 +777,25 @@ internal sealed class WebShellBridge : IDisposable
             JsonValueKind.Null or JsonValueKind.Undefined => null,
             _ => value.ToString(),
         };
+    }
+
+    private static List<string> GetStringArray(JsonElement? parameters, string name)
+    {
+        var result = new List<string>();
+        if (parameters is not { ValueKind: JsonValueKind.Object } p)
+            return result;
+        if (!p.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (JsonElement item in value.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                string? text = item.GetString();
+                if (!string.IsNullOrWhiteSpace(text))
+                    result.Add(text);
+            }
+        }
+        return result;
     }
 
     private static bool GetBool(JsonElement? parameters, string name)
@@ -770,9 +849,7 @@ internal sealed class WebShellBridge : IDisposable
         _disposed = true;
         try { CoreServices.Watchers.Changed -= OnFilesChanged; } catch { }
         try { CoreServices.Sync.StatusChanged -= OnSyncStatusChanged; } catch { }
-        try { CoreServices.Terminal.DataReceived -= OnTerminalData; } catch { }
-        try { CoreServices.Terminal.Exited -= OnTerminalExit; } catch { }
-        try { CoreServices.Terminal.Stop(); } catch { }
+        try { CoreServices.Ai.TurnEvent -= OnAiTurnEvent; } catch { }
         try { _core.WebMessageReceived -= OnWebMessageReceived; } catch { }
     }
 }

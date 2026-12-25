@@ -133,11 +133,20 @@ class MockTransport implements Transport {
         return { ok: true }
       case 'workspace.open':
         return { id: 'mock', name: '示例工作区', path: String(params.path ?? 'D:\\笔记') }
+      case 'workspace.create':
+        return { id: 'mock', name: String(params.name ?? '我的笔记'), path: 'D:\\笔记\\Workspaces\\我的笔记' }
+      case 'workspace.importFolder':
+        return { id: 'mock', name: '导入的工作区', path: 'D:\\笔记\\Workspaces\\导入的工作区' }
+      case 'workspace.activate':
+        return { id: String(params.id ?? 'mock'), name: '示例工作区', path: 'D:\\笔记' }
+      case 'workspace.rename':
+        return { id: String(params.id ?? 'mock'), name: String(params.name ?? '示例工作区'), path: 'D:\\笔记' }
       case 'workspace.recent':
-        return { items: [{ id: 'mock', name: '示例工作区', path: 'D:\\笔记' }] }
+        return { items: [{ id: 'mock', name: '示例工作区', path: 'D:\\笔记' }], currentId: 'mock' }
       case 'workspace.pickFolder':
-      case 'document.pickFile':
         return { path: null }
+      case 'document.pickFiles':
+        return { paths: [] }
       case 'files.tree': {
         const dir = String(params.dir ?? '')
         const prefix = dir ? dir + '/' : ''
@@ -182,6 +191,8 @@ class MockTransport implements Transport {
         }
         return { path: target }
       }
+      case 'files.import':
+        return { paths: Array.isArray(params.paths) ? params.paths.map(String) : [] }
       case 'files.search': {
         const query = String(params.query ?? '').toLowerCase()
         const matches: { path: string; line: number; column: number; text: string }[] = []
@@ -220,7 +231,7 @@ class MockTransport implements Transport {
         return { openFiles: [] }
       case 'sync.status':
         return {
-          workspaceId: 'mock',
+          workspaceId: String(params.workspaceId ?? 'mock'),
           loggedIn: false,
           serverUrl: '',
           username: '',
@@ -243,11 +254,30 @@ class MockTransport implements Transport {
       case 'update.install':
       case 'update.rollback':
         throw new Error('浏览器预览模式不支持自动更新')
-      case 'terminal.start':
-        throw new Error('浏览器预览模式不支持 Claude Code 终端')
-      case 'terminal.write':
-      case 'terminal.resize':
-      case 'terminal.stop':
+      case 'ai.config.get':
+        return {
+          provider: 'deepseek',
+          baseUrl: 'https://api.deepseek.com',
+          model: 'deepseek-chat',
+          temperature: 0.3,
+          hasApiKey: false,
+          apiKeyMasked: '',
+          apiKeyFromEnv: false,
+        }
+      case 'ai.config.update':
+        return this.handle('ai.config.get', params)
+      case 'ai.history':
+        return {
+          workspaceId: String(params.workspaceId ?? ''),
+          messages: [],
+          running: false,
+          turnId: null,
+        }
+      case 'ai.send':
+      case 'ai.test':
+        throw new Error('浏览器预览模式不支持 AI 助手')
+      case 'ai.stop':
+      case 'ai.clear':
         return { ok: true }
       case 'sync.spaces':
         return { items: [] }

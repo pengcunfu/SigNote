@@ -5,15 +5,17 @@ import type { SessionState } from '@/bridge/contracts'
 import {
   adjustFontSize,
   autoCheckForUpdates,
+  createWorkspaceDialog,
+  importFilesDialog,
+  importFolderDialog,
   openFileByPath,
-  openFileDialog,
   openFind,
-  openFolderDialog,
   openSearchPanel,
   requestCloseWindow,
   showStartupNotice,
   toggleSidebar,
 } from '@/actions'
+import { useAiStore } from '@/stores/ai'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
 import { useTabsStore } from '@/stores/tabs'
@@ -35,7 +37,7 @@ import ShortcutsDialog from '@/components/ShortcutsDialog.vue'
 import AuthDialog from '@/components/AuthDialog.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import UpdateOverlay from '@/components/UpdateOverlay.vue'
-import TerminalPanel from '@/components/TerminalPanel.vue'
+import AiPanel from '@/components/AiPanel.vue'
 
 const app = useAppStore()
 const ui = useUiStore()
@@ -43,6 +45,7 @@ const workspace = useWorkspaceStore()
 const tabs = useTabsStore()
 const sync = useSyncStore()
 const update = useUpdateStore()
+const ai = useAiStore()
 
 const booted = ref(false)
 let sessionTimer = 0
@@ -52,12 +55,13 @@ async function bootstrap(): Promise<void> {
   await app.init()
   sync.init()
   update.init()
+  void ai.init()
 
   rpc.on('window.closeRequested', () => {
     void requestCloseWindow()
   })
   rpc.on('files.changed', (payload) => {
-    void workspace.handleFilesChanged(payload.dirs, payload.paths, payload.full)
+    void workspace.handleFilesChanged(payload)
   })
 
   await workspace.loadRecent()
@@ -72,23 +76,35 @@ async function bootstrap(): Promise<void> {
     ui.sidebarTab = session.sidebarTab
   }
 
-  // 恢复上次工作区与打开的标签
-  if (session?.workspaceId) {
-    const recentItem = workspace.recent.find((w) => w.id === session!.workspaceId)
-    if (recentItem) {
-      const ws = await workspace.openWorkspace(recentItem.path)
-      if (ws) {
-        const restoreMode = session.mode === 'source' ? 'source' : undefined
-        for (const file of session.openFiles ?? []) {
-          await tabs.openFile(file, { activate: false, mode: restoreMode })
-        }
-        if (session.activeFile) {
-          const active = tabs.findByPath(session.activeFile)
-          if (active) tabs.activate(active.id)
-        } else if (tabs.tabs.length > 0) {
-          tabs.activate(tabs.tabs[0].id)
-        }
-      }
+  // 恢复上次激活的工作区
+  const restoreActiveId = session?.activeWorkspaceId || session?.workspaceId || workspace.backendCurrentId || null
+  if (restoreActiveId && workspace.recent.some((w) => w.id === restoreActiveId)) {
+    await workspace.activateWorkspace(restoreActiveId)
+  }
+
+  // 恢复各工作区分别打开的标签
+  const entries = session?.workspaces?.length
+    ? session.workspaces
+    : session?.workspaceId
+      ? [{
+          workspaceId: session.workspaceId,
+          openFiles: session.openFiles ?? [],
+          activeFile: session.activeFile,
+          mode: session.mode,
+        }]
+      : []
+  for (const entry of entries) {
+    if (!workspace.recent.some((w) => w.id === entry.workspaceId)) continue
+    const restoreMode = entry.mode === 'source' ? 'source' : undefined
+    for (const file of entry.openFiles ?? []) {
+      await tabs.openFile(file, { workspaceId: entry.workspaceId, activate: false, mode: restoreMode })
+    }
+    const active = entry.activeFile ? tabs.findByPath(entry.activeFile, entry.workspaceId) : undefined
+    if (active) {
+      tabs.activate(active.id)
+    } else {
+      const wsTabs = tabs.tabsOf(entry.workspaceId)
+      if (wsTabs.length > 0) tabs.activate(wsTabs[0].id)
     }
   }
 
@@ -120,12 +136,27 @@ function scheduleSessionSave(): void {
 
 async function saveSession(): Promise<void> {
   const active = tabs.activeTab
+  const ids = new Set<string>(tabs.allTabs.map((t) => t.workspaceId))
+  if (workspace.activeId) ids.add(workspace.activeId)
+  const workspaces = [...ids].map((id) => {
+    const list = tabs.tabsOf(id)
+    const activeTabId = tabs.activeIdFor(id)
+    const wsActive = list.find((t) => t.id === activeTabId) ?? null
+    return {
+      workspaceId: id,
+      openFiles: list.map((t) => t.path),
+      activeFile: wsActive?.path ?? null,
+      mode: wsActive?.mode ?? null,
+    }
+  })
   const state: SessionState = {
-    workspaceId: workspace.workspace?.id ?? null,
+    workspaceId: workspace.activeId ?? null,
     openFiles: tabs.tabs.map((t) => t.path),
     activeFile: active?.path ?? null,
     sidebarTab: ui.sidebarTab,
     mode: active?.mode ?? null,
+    activeWorkspaceId: workspace.activeId ?? null,
+    workspaces,
   }
   try {
     await rpc.invoke('session.save', { state })
@@ -136,9 +167,11 @@ async function saveSession(): Promise<void> {
 
 watch(
   () => [
-    workspace.workspace?.id ?? '',
-    tabs.tabs.map((t) => t.path).join('\u0000'),
-    tabs.activeId ?? '',
+    workspace.activeId ?? '',
+    tabs.allTabs.map((t) => `${t.workspaceId}:${t.path}`).join('\u0000'),
+    Object.entries(tabs.activeByWorkspace)
+      .map(([id, tabId]) => `${id}=${tabId ?? ''}`)
+      .join('\u0000'),
     ui.sidebarTab,
     tabs.activeTab?.mode ?? '',
   ],
@@ -146,7 +179,7 @@ watch(
 )
 
 watch(
-  () => workspace.workspace?.id ?? '',
+  () => workspace.activeId ?? '',
   () => {
     void sync.refresh()
   },
@@ -170,15 +203,15 @@ function onKeyDown(event: KeyboardEvent): void {
   if (!mod) return
   if (ui.dialog || ui.quickOpenVisible) return
 
-  // Ctrl+` 全局切换右侧 Claude Code 终端（终端获得焦点时也响应）
+  // Ctrl+` 全局切换右侧 AI 助手（输入框聚焦时也响应）
   if (event.code === 'Backquote' && !event.shiftKey) {
     event.preventDefault()
-    ui.toggleTerminal()
+    ui.toggleAi()
     return
   }
-  // 终端聚焦时其余快捷键交给终端自身处理
+  // AI 助手面板聚焦时其余快捷键交给面板与输入框自身处理
   const targetEl = event.target as HTMLElement | null
-  if (targetEl?.closest?.('.terminal-panel')) return
+  if (targetEl?.closest?.('.ai-panel')) return
 
   const key = event.key.toLowerCase()
   const editable = isEditableTarget(event.target)
@@ -193,9 +226,13 @@ function onKeyDown(event: KeyboardEvent): void {
         event.preventDefault()
         toggleSidebar()
         return
+      case 'n':
+        event.preventDefault()
+        void createWorkspaceDialog()
+        return
       case 'o':
         event.preventDefault()
-        void openFolderDialog()
+        void importFolderDialog()
         return
       case 'tab':
         event.preventDefault()
@@ -215,7 +252,7 @@ function onKeyDown(event: KeyboardEvent): void {
       return
     case 'o':
       event.preventDefault()
-      void openFileDialog()
+      void importFilesDialog()
       return
     case 'w':
       event.preventDefault()
@@ -240,7 +277,8 @@ function onKeyDown(event: KeyboardEvent): void {
       return
     case ',':
       event.preventDefault()
-      ui.settingsVisible = !ui.settingsVisible
+      if (ui.settingsVisible) ui.settingsVisible = false
+      else ui.openSettings()
       return
     case '=':
     case '+':
@@ -296,7 +334,7 @@ onBeforeUnmount(() => {
           <WelcomeView v-if="tabs.tabs.length === 0" />
         </div>
       </main>
-      <TerminalPanel v-if="ui.terminalMounted" v-show="ui.terminalVisible" />
+      <AiPanel v-if="ui.aiMounted" v-show="ui.aiVisible" />
     </div>
     <StatusBar />
     <QuickOpen v-if="ui.quickOpenVisible" />

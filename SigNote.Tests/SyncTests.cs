@@ -405,10 +405,10 @@ public class SyncEndToEndTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.Combine(DirA, "a.md"), "from device A");
         await deviceA.SyncNowAsync("ws-a", DirA);
 
-        // 新设备登录同一账号并打开文件夹：自动绑定已有空间而不是新建，并拉取云端文件
+        // 新设备登录同一账号并打开同名工作区：自动绑定已有空间而不是新建，并拉取云端文件
         using SyncService deviceB = NewClient("device-b");
         await deviceB.LoginAsync(_url, "alice", "secret123");
-        await deviceB.EnsureAutoBackupAsync("ws-b", DirB, "另一台设备");
+        await deviceB.EnsureAutoBackupAsync("ws-b", DirB, "我的笔记");
         SyncStatus status = deviceB.GetStatus("ws-b");
         Assert.True(status.Bound);
         Assert.Equal(space.Id, status.SpaceId);
@@ -416,6 +416,31 @@ public class SyncEndToEndTests : IAsyncLifetime
 
         await deviceB.SyncNowAsync("ws-b", DirB);
         Assert.Equal("from device A", await File.ReadAllTextAsync(Path.Combine(DirB, "a.md")));
+    }
+
+    [Fact]
+    public async Task EnsureAutoBackup_NewWorkspaceCreatesOwnSpaceWithoutPullingOtherWorkspaceFiles()
+    {
+        using SyncService client = NewClient("auto-multi");
+        await client.RegisterAsync(_url, "alice", "secret123");
+
+        SyncSpaceInfo existing = await client.CreateSpaceAsync("已有工作区");
+        client.BindSpace("ws-old", existing);
+        await File.WriteAllTextAsync(Path.Combine(DirA, "old.md"), "old data");
+        await client.SyncNowAsync("ws-old", DirA);
+
+        // 新建空工作区时，即使云端只有一个空间，也不能复用其他工作区的空间并拉取旧文件
+        await client.EnsureAutoBackupAsync("ws-new", DirB, "新建工作区");
+        SyncStatus status = client.GetStatus("ws-new");
+        Assert.True(status.Bound);
+        Assert.NotEqual(existing.Id, status.SpaceId);
+        Assert.Equal("新建工作区", status.SpaceName);
+        List<SyncSpaceInfo> spaces = await client.ListSpacesAsync();
+        Assert.Equal(2, spaces.Count);
+
+        SyncSummary summary = await client.SyncNowAsync("ws-new", DirB);
+        Assert.Equal(0, summary.Downloaded);
+        Assert.False(File.Exists(Path.Combine(DirB, "old.md")));
     }
 
     [Fact]

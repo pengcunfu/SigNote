@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { openAuthDialog, openProfileDialog, openFileDialog } from '@/actions'
+import {
+  createWorkspaceDialog,
+  importFilesDialog,
+  importFolderDialog,
+  openAuthDialog,
+  openProfileDialog,
+} from '@/actions'
 import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useSyncStore } from '@/stores/sync'
@@ -13,28 +19,45 @@ const ui = useUiStore()
 const sync = useSyncStore()
 const opening = ref(false)
 
-async function openFolder(): Promise<void> {
+async function createWorkspace(): Promise<void> {
   if (opening.value) return
   opening.value = true
   try {
-    await workspace.pickAndOpenFolder()
+    await createWorkspaceDialog()
   } finally {
     opening.value = false
   }
 }
 
-function openFile(): void {
-  void openFileDialog()
+async function importFolder(): Promise<void> {
+  if (opening.value) return
+  opening.value = true
+  try {
+    await importFolderDialog()
+  } finally {
+    opening.value = false
+  }
 }
 
-async function openRecent(path: string): Promise<void> {
-  if (workspace.workspace?.path === path) return
-  await workspace.openWorkspace(path)
+function importFiles(): void {
+  void importFilesDialog()
 }
 
-async function removeRecent(event: MouseEvent, id: string): Promise<void> {
+async function openRecent(item: { id: string; path: string }): Promise<void> {
+  if (workspace.activeId === item.id) return
+  await workspace.activateWorkspace(item.id)
+}
+
+async function removeRecent(event: MouseEvent, item: { id: string; name: string }): Promise<void> {
   event.stopPropagation()
-  await workspace.removeRecent(id)
+  const ok = await ui.confirm({
+    title: '从列表移除工作区？',
+    message: `将把「${item.name}」从工作区列表移除，笔记仍保留在应用数据目录中，不会被删除。`,
+    confirmText: '移除',
+    danger: true,
+  })
+  if (!ok) return
+  await workspace.removeRecent(item.id)
 }
 
 async function newNote(): Promise<void> {
@@ -44,10 +67,12 @@ async function newNote(): Promise<void> {
 const shortcuts = [
   ['快速打开', 'Ctrl+P'],
   ['新建笔记', 'Ctrl+N'],
+  ['导入文件', 'Ctrl+O'],
+  ['新建工作区', 'Ctrl+Shift+N'],
+  ['导入文件夹', 'Ctrl+Shift+O'],
   ['保存', 'Ctrl+S'],
   ['源码模式', 'Ctrl+/'],
   ['查找替换', 'Ctrl+F'],
-  ['文件夹搜索', 'Ctrl+Shift+F'],
   ['切换侧边栏', 'Ctrl+Shift+L'],
 ]
 </script>
@@ -59,24 +84,25 @@ const shortcuts = [
       <div class="hero">
         <BrandLogo :size="64" />
         <h1>SigNote</h1>
-        <p>所见即所得的 Markdown 笔记，本地文件夹即工作区</p>
+        <p>所见即所得的 Markdown 笔记，笔记保存在应用数据目录并自动参与云端备份</p>
       </div>
       <div class="hero-actions">
-        <button class="btn primary large" @click="openFolder">打开文件夹</button>
-        <button class="btn large" @click="openFile">打开文件…</button>
+        <button class="btn primary large" @click="createWorkspace">新建工作区</button>
+        <button class="btn large" @click="importFolder">导入文件夹…</button>
+        <button class="btn large" @click="importFiles">导入文件…</button>
       </div>
       <button class="cloud-entry" @click="sync.status.loggedIn ? openProfileDialog() : openAuthDialog()">
         <span class="cloud-dot" :class="{ on: sync.status.loggedIn }" />
         {{ sync.status.loggedIn ? `个人信息：${sync.status.username}` : '登录云端备份账号' }}
       </button>
       <div v-if="workspace.recent.length > 0" class="recent">
-        <div class="recent-title">最近打开</div>
+        <div class="recent-title">工作区（笔记保存在应用数据目录，可同时管理 Java、Python 等多个工作区）</div>
         <button
           v-for="item in workspace.recent"
           :key="item.id"
           class="recent-item"
           :title="item.path"
-          @click="openRecent(item.path)"
+          @click="openRecent(item)"
         >
           <span class="recent-icon">
             <svg width="16" height="16" viewBox="0 0 16 16">
@@ -85,7 +111,7 @@ const shortcuts = [
           </span>
           <span class="recent-name ellipsis">{{ item.name }}</span>
           <span class="recent-path ellipsis">{{ item.path }}</span>
-          <span class="recent-remove" title="从最近列表中移除" @click="removeRecent($event, item.id)">×</span>
+          <span class="recent-remove" title="从列表中移除" @click="removeRecent($event, item)">×</span>
         </button>
       </div>
     </div>
@@ -99,7 +125,7 @@ const shortcuts = [
       </div>
       <div class="hero-actions">
         <button class="btn primary large" @click="newNote">新建笔记</button>
-        <button class="btn large" @click="openFile">打开文件…</button>
+        <button class="btn large" @click="importFiles">导入文件…</button>
         <button class="btn large" @click="ui.quickOpenVisible = true">快速打开</button>
       </div>
       <div class="shortcut-grid">

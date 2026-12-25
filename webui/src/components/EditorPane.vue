@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { rpc } from '@/bridge/rpc'
 import type { Tab } from '@/stores/tabs'
 import { useTabsStore } from '@/stores/tabs'
-import { useWorkspaceStore } from '@/stores/workspace'
 import { useAppStore } from '@/stores/app'
 import { useUiStore } from '@/stores/ui'
 import {
@@ -21,7 +20,6 @@ import FindBar from './FindBar.vue'
 const props = defineProps<{ tab: Tab; active: boolean }>()
 
 const tabs = useTabsStore()
-const workspace = useWorkspaceStore()
 const app = useAppStore()
 const ui = useUiStore()
 
@@ -80,8 +78,7 @@ async function mountController(): Promise<void> {
   const seq = ++mountSeq
   await destroyController()
   if (seq !== mountSeq) return
-  const ws = workspace.workspace
-  if (!ws) return
+  if (!props.tab.workspaceId) return
   const isWysiwyg = props.tab.mode === 'wysiwyg'
   const root = isWysiwyg ? wysiwygHost.value : sourceHost.value
   if (!root) return
@@ -99,7 +96,7 @@ async function mountController(): Promise<void> {
   let created: EditorController
   try {
     if (isWysiwyg) {
-      const resolveImage = makeImageResolver(ws.id, props.tab.path)
+      const resolveImage = makeImageResolver(props.tab.workspaceId, props.tab.path)
       created = await createMilkdownController({
         root,
         markdown: props.tab.content,
@@ -144,7 +141,7 @@ function handleLinkClick(href: string): void {
   }
   const rel = resolveRelative(props.tab.path, href)
   if (rel && isMarkdownPath(rel)) {
-    void tabs.openFile(rel)
+    void tabs.openFile(rel, { workspaceId: props.tab.workspaceId })
   } else {
     ui.toast('仅支持打开工作区内的 Markdown 笔记链接', 'info')
   }

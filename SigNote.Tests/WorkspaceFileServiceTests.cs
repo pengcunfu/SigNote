@@ -188,4 +188,40 @@ public class WorkspaceFileServiceTests : IDisposable
         Assert.Throws<ArgumentException>(() => WorkspaceFileService.ToRelative(_ws.Root, outside));
         Assert.Equal("a/b.md", WorkspaceFileService.ToRelative(_ws.Root, Path.Combine(_ws.Root, "a", "b.md")));
     }
+
+    [Fact]
+    public void ImportFiles_CopiesIntoWorkspaceAndRenamesConflicts()
+    {
+        using var external = new TempWorkspace();
+        string source = Path.Combine(external.Root, "a.md");
+        File.WriteAllText(source, "# A");
+
+        List<string> first = WorkspaceFileService.ImportFiles(_ws.Root, "", [source]);
+        Assert.Equal(["a.md"], first);
+        Assert.Equal("# A", File.ReadAllText(Path.Combine(_ws.Root, "a.md")));
+        Assert.True(File.Exists(source));
+
+        List<string> second = WorkspaceFileService.ImportFiles(_ws.Root, "", [source]);
+        Assert.Equal(["a (2).md"], second);
+        Assert.Equal("# A", File.ReadAllText(Path.Combine(_ws.Root, "a (2).md")));
+    }
+
+    [Fact]
+    public void ImportFiles_FileInsideWorkspaceReturnsRelativeWithoutCopy()
+    {
+        string path = Path.Combine(_ws.Root, "inside.md");
+        File.WriteAllText(path, "x");
+
+        List<string> imported = WorkspaceFileService.ImportFiles(_ws.Root, "", [path]);
+
+        Assert.Equal(["inside.md"], imported);
+        Assert.Single(Directory.GetFiles(_ws.Root, "inside*.md"));
+    }
+
+    [Fact]
+    public void ImportFiles_MissingSourceThrows()
+    {
+        Assert.Throws<FileNotFoundException>(() =>
+            WorkspaceFileService.ImportFiles(_ws.Root, "", [Path.Combine(_ws.Root, "missing.md")]));
+    }
 }

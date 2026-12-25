@@ -1,10 +1,12 @@
+using SigNote.Core.Ai.Models;
+using SigNote.Core.Ai.Services;
 using SigNote.Core.Documents.Services;
 using SigNote.Core.Files.Services;
 using SigNote.Core.Search.Services;
 using SigNote.Core.Session.Services;
 using SigNote.Core.Settings.Services;
 using SigNote.Core.Sync.Services;
-using SigNote.Core.Terminal.Services;
+using SigNote.Core.Workspaces.Models;
 using SigNote.Core.Workspaces.Services;
 
 namespace SigNote.Core.Services;
@@ -20,7 +22,7 @@ public static class CoreServices
     public static SessionStore Session { get; private set; } = null!;
     public static WindowStateStore WindowStates { get; private set; } = null!;
     public static SyncService Sync { get; private set; } = null!;
-    public static ClaudeTerminalService Terminal { get; private set; } = null!;
+    public static AiAgentService Ai { get; private set; } = null!;
 
     public static void Initialize()
     {
@@ -33,12 +35,20 @@ public static class CoreServices
         Session = new SessionStore();
         WindowStates = new WindowStateStore();
         Sync = new SyncService();
-        Terminal = new ClaudeTerminalService();
+        Ai = new AiAgentService(resolveWorkspace: ResolveAiWorkspace);
+    }
+
+    private static AiWorkspace? ResolveAiWorkspace(string workspaceId)
+    {
+        Workspace? workspace = Workspaces.Get(workspaceId);
+        if (workspace is null || !Directory.Exists(workspace.Path))
+            return null;
+        return new AiWorkspace(workspace.Id, workspace.Name, workspace.Path);
     }
 
     public static void Shutdown()
     {
-        try { Terminal?.Dispose(); } catch { }
+        try { Ai?.Dispose(); } catch { }
         try { Watchers?.Dispose(); } catch { }
         try { Sync?.Dispose(); } catch { }
     }

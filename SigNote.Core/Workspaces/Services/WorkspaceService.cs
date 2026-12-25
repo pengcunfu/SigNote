@@ -1,17 +1,20 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using SigNote.Core.Files.Services;
 using SigNote.Core.Workspaces.Models;
 
 namespace SigNote.Core.Workspaces.Services;
 
 /// <summary>
-/// 工作区登记表：当前工作区 + 最近打开的文件夹（最多保留 12 个），持久化到 workspaces.json。
-/// 同一路径始终复用同一个 Id，便于前端与文件监听按 Id 关联。
+/// 工作区登记表：所有工作区都创建在应用数据目录下的 Workspaces 文件夹中，
+/// 避免用户误删或移动笔记文件夹；支持新建工作区、导入外部文件夹为工作区。
+/// 持久化到 workspaces.json，同一路径始终复用同一个 Id，便于文件监听与同步按 Id 关联。
 /// </summary>
 public sealed class WorkspaceService
 {
-    private const int MaxRecent = 12;
+    private const int MaxRecent = 50;
+    private const int MaxNameLength = 80;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -29,14 +32,21 @@ public sealed class WorkspaceService
     }
 
     private readonly string _file;
+    private readonly string _root;
     private readonly object _gate = new();
     private Store _store;
 
-    public WorkspaceService(string? file = null)
+    public WorkspaceService(string? file = null, string? workspacesRoot = null)
     {
         _file = file ?? AppPaths.WorkspacesFile;
+        _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspacesRoot ?? AppPaths.WorkspacesDirectory));
+        Directory.CreateDirectory(_root);
         _store = Load();
+        MigrateExternalWorkspaces();
     }
+
+    /// <summary>工作区根目录（数据目录下的 Workspaces）。</summary>
+    public string WorkspacesRoot => _root;
 
     public Workspace? Current
     {
@@ -61,32 +71,139 @@ public sealed class WorkspaceService
             return _store.Items.FirstOrDefault(w => w.Id == id);
     }
 
-    /// <summary>打开（并登记）一个文件夹作为当前工作区；路径不存在时抛出异常。</summary>
+    /// <summary>在数据目录下新建一个空工作区并设为当前工作区。</summary>
+    public Workspace Create(string name)
+    {
+        string display = (name ?? "").Trim();
+        if (display.Length == 0)
+            throw new InvalidOperationException("工作区名称不能为空");
+        if (display.Length > MaxNameLength)
+            display = display[..MaxNameLength];
+        try
+        {
+            WorkspaceFileService.ValidateName(display);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidOperationException(ex.Message);
+        }
+
+        lock (_gate)
+        {
+            string folderName = UniqueFolderName(display);
+            string full = Path.Combine(_root, folderName);
+            Directory.CreateDirectory(full);
+            var workspace = new Workspace
+            {
+                Id = NewId(),
+                Name = folderName,
+                Path = full,
+                LastOpenedAt = Now(),
+            };
+            _store.Items.Add(workspace);
+            _store.CurrentId = workspace.Id;
+            Trim();
+            Save();
+            return workspace;
+        }
+    }
+
+    /// <summary>
+    /// 导入外部文件夹为工作区：复制到数据目录下的 Workspaces 中（原文件夹保持不动）。
+    /// 如果来源已经在数据目录下，则直接登记该文件夹，不再复制。
+    /// </summary>
+    public Workspace ImportFolder(string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            throw new InvalidOperationException("文件夹路径不能为空");
+        string source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourcePath.Trim()));
+        if (!Directory.Exists(source))
+            throw new InvalidOperationException($"文件夹不存在：{source}");
+        if (string.Equals(source, _root, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("不能把工作区根目录本身导入为工作区");
+
+        if (IsInsideRoot(source))
+            return RegisterAndActivate(source, SafeFolderName(Path.GetFileName(source)));
+
+        string baseName = SafeFolderName(Path.GetFileName(source));
+        string folderName;
+        string target;
+        lock (_gate)
+        {
+            folderName = UniqueFolderName(baseName);
+            target = Path.Combine(_root, folderName);
+        }
+        try
+        {
+            CopyDirectory(source, target);
+        }
+        catch (Exception ex)
+        {
+            TryDelete(target);
+            throw new InvalidOperationException($"导入文件夹失败：{ex.Message}", ex);
+        }
+        return RegisterAndActivate(target, folderName);
+    }
+
+    /// <summary>打开（并登记）数据目录下的一个文件夹作为当前工作区；外部路径会被拒绝。</summary>
     public Workspace Open(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
             throw new InvalidOperationException("工作区路径不能为空");
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+        if (!IsInsideRoot(full))
+            throw new InvalidOperationException("只能打开应用数据目录下的工作区文件夹，请使用「导入文件夹」");
+        if (string.Equals(full, _root, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("不能把工作区根目录本身作为工作区");
         if (!Directory.Exists(full))
             throw new InvalidOperationException($"文件夹不存在：{full}");
+        return RegisterAndActivate(full, SafeFolderName(Path.GetFileName(full)));
+    }
 
+    /// <summary>切换到已登记的工作区（不改变其他工作区的登记状态）。</summary>
+    public Workspace Activate(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("工作区 Id 不能为空");
         lock (_gate)
         {
-            Workspace? workspace = _store.Items.FirstOrDefault(
-                w => string.Equals(w.Path, full, StringComparison.OrdinalIgnoreCase));
-            if (workspace is null)
+            Workspace workspace = _store.Items.FirstOrDefault(w => w.Id == id)
+                ?? throw new InvalidOperationException("工作区不存在或已被移除");
+            if (!IsInsideRoot(workspace.Path))
             {
-                workspace = new Workspace
+                if (!Directory.Exists(workspace.Path))
+                    throw new InvalidOperationException($"文件夹不存在：{workspace.Path}");
+                try
                 {
-                    Id = Guid.NewGuid().ToString("N")[..12],
-                    Name = Path.GetFileName(full) is { Length: > 0 } name ? name : full,
-                    Path = full,
-                };
-                _store.Items.Add(workspace);
+                    workspace.Path = CopyIntoRoot(workspace.Path, workspace.Name);
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException($"旧工作区迁移到数据目录失败：{ex.Message}", ex);
+                }
             }
-            workspace.LastOpenedAt = DateTimeOffset.UtcNow.ToString("O");
+            if (!Directory.Exists(workspace.Path))
+                throw new InvalidOperationException($"文件夹不存在：{workspace.Path}");
+            workspace.LastOpenedAt = Now();
             _store.CurrentId = workspace.Id;
-            Trim();
+            Save();
+            return workspace;
+        }
+    }
+
+    /// <summary>修改工作区显示名称（只改登记表里的名称，不重命名磁盘文件夹）。</summary>
+    public Workspace Rename(string id, string name)
+    {
+        string trimmed = (name ?? "").Trim();
+        if (trimmed.Length == 0)
+            throw new InvalidOperationException("工作区名称不能为空");
+        if (trimmed.Length > MaxNameLength)
+            trimmed = trimmed[..MaxNameLength];
+        lock (_gate)
+        {
+            Workspace workspace = _store.Items.FirstOrDefault(w => w.Id == id)
+                ?? throw new InvalidOperationException("工作区不存在或已被移除");
+            workspace.Name = trimmed;
             Save();
             return workspace;
         }
@@ -124,6 +241,172 @@ public sealed class WorkspaceService
             Save();
         }
     }
+
+    private Workspace RegisterAndActivate(string full, string displayName)
+    {
+        lock (_gate)
+        {
+            Workspace? workspace = _store.Items.FirstOrDefault(
+                w => string.Equals(w.Path, full, StringComparison.OrdinalIgnoreCase));
+            if (workspace is null)
+            {
+                workspace = new Workspace
+                {
+                    Id = NewId(),
+                    Name = displayName,
+                    Path = full,
+                };
+                _store.Items.Add(workspace);
+            }
+            workspace.LastOpenedAt = Now();
+            _store.CurrentId = workspace.Id;
+            Trim();
+            Save();
+            return workspace;
+        }
+    }
+
+    /// <summary>旧版本登记在用户自己文件夹里的工作区：启动时复制到数据目录并更新登记路径。</summary>
+    private void MigrateExternalWorkspaces()
+    {
+        bool changed = false;
+        foreach (Workspace item in _store.Items.ToList())
+        {
+            if (IsInsideRoot(item.Path))
+                continue;
+            if (!Directory.Exists(item.Path))
+            {
+                _store.Items.Remove(item);
+                if (_store.CurrentId == item.Id)
+                    _store.CurrentId = null;
+                changed = true;
+                continue;
+            }
+            try
+            {
+                item.Path = CopyIntoRoot(item.Path, item.Name);
+                changed = true;
+            }
+            catch
+            {
+                // 复制失败时保留旧记录，下次切换 / 启动时重试
+            }
+        }
+        if (changed)
+            Save();
+    }
+
+    private string CopyIntoRoot(string source, string? preferredName)
+    {
+        string baseName = SafeFolderName(string.IsNullOrWhiteSpace(preferredName) ? Path.GetFileName(source) : preferredName);
+        string folderName = UniqueFolderName(baseName);
+        string target = Path.Combine(_root, folderName);
+        try
+        {
+            CopyDirectory(source, target);
+        }
+        catch
+        {
+            TryDelete(target);
+            throw;
+        }
+        return target;
+    }
+
+    private static void CopyDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+        foreach (string file in Directory.EnumerateFiles(source))
+        {
+            string name = Path.GetFileName(file);
+            if (IsCopySkipped(name))
+                continue;
+            File.Copy(file, Path.Combine(target, name), overwrite: false);
+        }
+        foreach (string dir in Directory.EnumerateDirectories(source))
+        {
+            string name = Path.GetFileName(dir);
+            if (IsCopySkipped(name))
+                continue;
+            try
+            {
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                    continue;
+            }
+            catch
+            {
+                continue;
+            }
+            CopyDirectory(dir, Path.Combine(target, name));
+        }
+    }
+
+    /// <summary>导入 / 迁移时跳过明显的噪音目录与 Office 临时文件，其它隐藏文件尽量保留。</summary>
+    private static bool IsCopySkipped(string name) =>
+        name.StartsWith("~$", StringComparison.Ordinal) || WorkspaceFileService.IgnoredNames.Contains(name);
+
+    private static void TryDelete(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch
+        {
+            // 清理失败忽略
+        }
+    }
+
+    private string UniqueFolderName(string baseName)
+    {
+        string candidate = baseName;
+        for (int i = 2; i < 10000; i++)
+        {
+            string full = Path.Combine(_root, candidate);
+            if (!Directory.Exists(full) && !File.Exists(full))
+                return candidate;
+            candidate = $"{baseName} ({i})";
+        }
+        return $"{baseName} ({DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()})";
+    }
+
+    private static string SafeFolderName(string? name)
+    {
+        string trimmed = (name ?? "").Trim();
+        if (trimmed.Length > MaxNameLength)
+            trimmed = trimmed[..MaxNameLength];
+        if (trimmed.Length == 0)
+            return "工作区";
+        try
+        {
+            WorkspaceFileService.ValidateName(trimmed);
+            return trimmed;
+        }
+        catch (ArgumentException)
+        {
+            return "工作区";
+        }
+    }
+
+    private bool IsInsideRoot(string path)
+    {
+        try
+        {
+            string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            if (string.Equals(full, _root, StringComparison.OrdinalIgnoreCase))
+                return true;
+            return full.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string NewId() => Guid.NewGuid().ToString("N")[..12];
+
+    private static string Now() => DateTimeOffset.UtcNow.ToString("O");
 
     private void Trim()
     {

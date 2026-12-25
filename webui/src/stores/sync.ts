@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { rpc } from '@/bridge/rpc'
 import type { SyncSpaceInfo, SyncStatus, SyncSummary } from '@/bridge/contracts'
+import { useWorkspaceStore } from './workspace'
 
 const DEFAULT_STATUS: SyncStatus = {
   workspaceId: null,
@@ -31,9 +32,14 @@ export const useSyncStore = defineStore('sync', () => {
     status.value = { ...DEFAULT_STATUS, ...next }
   }
 
+  function activeWorkspaceParam(): { workspaceId: string } | undefined {
+    const wsId = useWorkspaceStore().activeId
+    return wsId ? { workspaceId: wsId } : undefined
+  }
+
   async function refresh(): Promise<void> {
     try {
-      applyStatus(await rpc.invoke('sync.status'))
+      applyStatus(await rpc.invoke('sync.status', activeWorkspaceParam()))
     } catch {
       // 桥接未就绪或未打开工作区时忽略
     }
@@ -43,8 +49,9 @@ export const useSyncStore = defineStore('sync', () => {
     if (initialized) return
     initialized = true
     rpc.on('sync.status', (payload) => {
+      const activeId = useWorkspaceStore().activeId
       // workspaceId 为空表示账号级状态变化（如退出登录），同样刷新
-      if (!payload.workspaceId || payload.workspaceId === status.value.workspaceId) {
+      if (!payload.workspaceId || payload.workspaceId === activeId) {
         applyStatus(payload)
       }
     })
@@ -83,20 +90,20 @@ export const useSyncStore = defineStore('sync', () => {
   }
 
   async function bindSpace(space: SyncSpaceInfo): Promise<void> {
-    applyStatus(await rpc.invoke('sync.bind', { spaceId: space.id, spaceName: space.name }))
+    applyStatus(await rpc.invoke('sync.bind', { ...activeWorkspaceParam(), spaceId: space.id, spaceName: space.name }))
   }
 
   async function unbind(): Promise<void> {
-    applyStatus(await rpc.invoke('sync.unbind'))
+    applyStatus(await rpc.invoke('sync.unbind', activeWorkspaceParam()))
   }
 
   async function setAutoSync(enabled: boolean): Promise<void> {
-    applyStatus(await rpc.invoke('sync.setAutoSync', { enabled }))
+    applyStatus(await rpc.invoke('sync.setAutoSync', { ...activeWorkspaceParam(), enabled }))
   }
 
   async function syncNow(): Promise<SyncSummary> {
     try {
-      const result = await rpc.invoke('sync.now', undefined, { timeoutMs: 120000 })
+      const result = await rpc.invoke('sync.now', activeWorkspaceParam(), { timeoutMs: 120000 })
       applyStatus(result.status)
       return result.summary
     } catch (error) {

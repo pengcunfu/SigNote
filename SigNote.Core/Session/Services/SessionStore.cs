@@ -4,15 +4,29 @@ using System.Text.Json.Serialization;
 
 namespace SigNote.Core.Session.Services;
 
+/// <summary>上次退出时某个工作区里打开的标签与激活文件。</summary>
+public sealed class WorkspaceSessionState
+{
+    public string WorkspaceId { get; set; } = "";
+    public List<string> OpenFiles { get; set; } = [];
+    public string? ActiveFile { get; set; }
+    public string? Mode { get; set; }
+}
+
 /// <summary>上次退出时的界面会话：工作区、打开的标签与激活文件。</summary>
 public sealed class SessionState
 {
+    /// <summary>当前（激活）工作区 Id，兼容旧字段。</summary>
     public string? WorkspaceId { get; set; }
     public List<string> OpenFiles { get; set; } = [];
     public string? ActiveFile { get; set; }
     /// <summary>files | search | outline</summary>
     public string? SidebarTab { get; set; }
     public string? Mode { get; set; }
+    /// <summary>多工作区模式下当前激活的工作区 Id。</summary>
+    public string? ActiveWorkspaceId { get; set; }
+    /// <summary>各工作区分别保留的打开标签。</summary>
+    public List<WorkspaceSessionState> Workspaces { get; set; } = [];
 }
 
 public sealed class SessionStore
@@ -46,6 +60,10 @@ public sealed class SessionStore
                 if (state is null)
                     return new SessionState();
                 state.OpenFiles ??= [];
+                state.Workspaces ??= [];
+                state.Workspaces.RemoveAll(w => string.IsNullOrWhiteSpace(w.WorkspaceId));
+                foreach (WorkspaceSessionState workspace in state.Workspaces)
+                    workspace.OpenFiles ??= [];
                 return state;
             }
             catch

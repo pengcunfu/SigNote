@@ -56,7 +56,12 @@ async function newNoteIn(dir: string): Promise<void> {
 function onDragStart(event: DragEvent, entry: FileEntry): void {
   const dataTransfer = event.dataTransfer
   if (!dataTransfer) return
-  const payload: FileTreeDragPayload = { path: entry.path, name: entry.name, isDir: entry.isDir }
+  const payload: FileTreeDragPayload = {
+    workspaceId: workspace.activeId ?? '',
+    path: entry.path,
+    name: entry.name,
+    isDir: entry.isDir,
+  }
   dataTransfer.effectAllowed = 'copy'
   dataTransfer.setData(FILE_TREE_DRAG_MIME, JSON.stringify(payload))
   dataTransfer.setData('text/plain', entry.path)

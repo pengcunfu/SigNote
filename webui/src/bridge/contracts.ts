@@ -74,12 +74,21 @@ export interface AppSettings {
   autoCheckUpdates: boolean
 }
 
+export interface WorkspaceSessionState {
+  workspaceId: string
+  openFiles: string[]
+  activeFile?: string | null
+  mode?: string | null
+}
+
 export interface SessionState {
   workspaceId?: string | null
   openFiles: string[]
   activeFile?: string | null
   sidebarTab?: string | null
   mode?: string | null
+  activeWorkspaceId?: string | null
+  workspaces?: WorkspaceSessionState[]
 }
 
 export interface WindowStateEvent {
@@ -166,21 +175,73 @@ export interface UpdateProgressEvent {
   stage: 'downloading' | 'installing'
 }
 
-export interface TerminalStartResult {
-  sessionId: number
-  cwd: string
-  command: string
+export interface AiConfigView {
+  provider: string
+  baseUrl: string
+  model: string
+  temperature: number
+  hasApiKey: boolean
+  apiKeyMasked: string
+  apiKeyFromEnv: boolean
 }
 
-export interface TerminalDataEvent {
-  sessionId: number
-  /** Base64 编码的终端输出字节，前端解码为 Uint8Array 后写入 xterm.js */
-  data: string
+export interface AiConfigPatch {
+  provider?: string
+  baseUrl?: string
+  model?: string
+  temperature?: number
+  apiKey?: string
+  clearApiKey?: boolean
 }
 
-export interface TerminalExitEvent {
-  sessionId: number
-  exitCode: number
+export interface AiToolTrace {
+  name: string
+  arguments: string
+  summary: string
+  ok: boolean
+  /** 仅前端使用：工具正在执行中 */
+  running?: boolean
+}
+
+export interface AiChatMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  tools?: AiToolTrace[] | null
+  error?: string | null
+  createdAt: number
+}
+
+export interface AiHistoryResult {
+  workspaceId: string
+  messages: AiChatMessage[]
+  running: boolean
+  turnId?: string | null
+}
+
+export interface AiSendResult {
+  turnId: string
+}
+
+export interface AiTestResult {
+  ok: boolean
+  message: string
+}
+
+export type AiTurnEventType = 'start' | 'delta' | 'tool_start' | 'tool_end' | 'done' | 'error' | 'cancelled'
+
+export interface AiTurnEvent {
+  workspaceId: string
+  turnId: string
+  messageId: string
+  type: AiTurnEventType
+  userMessage?: AiChatMessage | null
+  content?: string | null
+  toolName?: string | null
+  arguments?: string | null
+  result?: string | null
+  ok?: boolean | null
+  error?: string | null
 }
 
 export interface EventMap {
@@ -189,8 +250,7 @@ export interface EventMap {
   'files.changed': FilesChangedEvent
   'sync.status': SyncStatus
   'update.progress': UpdateProgressEvent
-  'terminal.data': TerminalDataEvent
-  'terminal.exit': TerminalExitEvent
+  'ai.turn': AiTurnEvent
 }
 
 export interface MethodMap {
@@ -205,15 +265,20 @@ export interface MethodMap {
   'shell.openExternal': { params: { url: string }; result: { ok: boolean } }
 
   'workspace.open': { params: { path: string }; result: Workspace }
+  'workspace.create': { params: { name: string }; result: Workspace }
+  'workspace.importFolder': { params: { path: string }; result: Workspace }
+  'workspace.activate': { params: { id: string }; result: Workspace }
   'workspace.close': { params: undefined; result: { ok: boolean } }
-  'workspace.recent': { params: undefined; result: { items: Workspace[] } }
+  'workspace.recent': { params: undefined; result: { items: Workspace[]; currentId?: string | null } }
+  'workspace.rename': { params: { id: string; name: string }; result: Workspace }
   'workspace.removeRecent': { params: { id: string }; result: { ok: boolean } }
   'workspace.pickFolder': { params: { title?: string } | undefined; result: { path?: string | null } }
 
-  'document.pickFile': { params: { title?: string } | undefined; result: { path?: string | null } }
-  'document.read': { params: { path: string }; result: DocumentReadResult }
+  'document.pickFiles': { params: { title?: string } | undefined; result: { paths: string[] } }
+  'document.read': { params: { workspaceId?: string; path: string }; result: DocumentReadResult }
   'document.save': {
     params: {
+      workspaceId?: string
       path: string
       content: string
       baseMtimeMs: number
@@ -223,15 +288,25 @@ export interface MethodMap {
     }
     result: DocumentSaveResult
   }
-  'document.stat': { params: { path: string }; result: DocumentStat }
+  'document.stat': { params: { workspaceId?: string; path: string }; result: DocumentStat }
 
-  'files.tree': { params: { dir: string }; result: { entries: FileEntry[] } }
-  'files.listAll': { params: undefined; result: { files: string[] } }
-  'files.create': { params: { parent: string; name: string; kind: 'file' | 'dir' }; result: { path: string } }
-  'files.rename': { params: { path: string; newName: string }; result: { path: string } }
-  'files.delete': { params: { path: string }; result: { ok: boolean } }
-  'files.reveal': { params: { path: string }; result: { ok: boolean } }
-  'files.search': { params: { query: string; caseSensitive?: boolean }; result: SearchResult }
+  'files.tree': { params: { workspaceId?: string; dir: string }; result: { entries: FileEntry[] } }
+  'files.listAll': { params: { workspaceId?: string } | undefined; result: { files: string[] } }
+  'files.create': {
+    params: { workspaceId?: string; parent: string; name: string; kind: 'file' | 'dir' }
+    result: { path: string }
+  }
+  'files.rename': { params: { workspaceId?: string; path: string; newName: string }; result: { path: string } }
+  'files.delete': { params: { workspaceId?: string; path: string }; result: { ok: boolean } }
+  'files.import': {
+    params: { workspaceId?: string; parent?: string; paths: string[] }
+    result: { paths: string[] }
+  }
+  'files.reveal': { params: { workspaceId?: string; path: string }; result: { ok: boolean } }
+  'files.search': {
+    params: { workspaceId?: string; query: string; caseSensitive?: boolean }
+    result: SearchResult
+  }
 
   'settings.get': { params: undefined; result: AppSettings }
   'settings.update': { params: { patch: Partial<AppSettings> }; result: AppSettings }
@@ -239,26 +314,29 @@ export interface MethodMap {
   'session.load': { params: undefined; result: SessionState }
   'session.save': { params: { state: SessionState }; result: { ok: boolean } }
 
-  'sync.status': { params: undefined; result: SyncStatus }
+  'sync.status': { params: { workspaceId?: string } | undefined; result: SyncStatus }
   'sync.login': { params: { serverUrl: string; username: string; password: string }; result: SyncAuthResult }
   'sync.register': { params: { serverUrl: string; username: string; password: string }; result: SyncAuthResult }
   'sync.logout': { params: undefined; result: SyncStatus }
   'sync.spaces': { params: undefined; result: { items: SyncSpaceInfo[] } }
   'sync.createSpace': { params: { name: string }; result: SyncSpaceInfo }
-  'sync.bind': { params: { spaceId: string; spaceName?: string }; result: SyncStatus }
-  'sync.unbind': { params: undefined; result: SyncStatus }
-  'sync.setAutoSync': { params: { enabled: boolean }; result: SyncStatus }
-  'sync.now': { params: undefined; result: SyncNowResult }
+  'sync.bind': { params: { workspaceId?: string; spaceId: string; spaceName?: string }; result: SyncStatus }
+  'sync.unbind': { params: { workspaceId?: string } | undefined; result: SyncStatus }
+  'sync.setAutoSync': { params: { workspaceId?: string; enabled: boolean }; result: SyncStatus }
+  'sync.now': { params: { workspaceId?: string } | undefined; result: SyncNowResult }
 
   'update.info': { params: undefined; result: UpdateInfoResult }
   'update.check': { params: undefined; result: UpdateCheckResult }
   'update.install': { params: { version?: string } | undefined; result: UpdateInstallResult }
   'update.rollback': { params: undefined; result: { ok: boolean } }
 
-  'terminal.start': { params: { cols: number; rows: number }; result: TerminalStartResult }
-  'terminal.write': { params: { sessionId: number; data: string }; result: { ok: boolean } }
-  'terminal.resize': { params: { sessionId: number; cols: number; rows: number }; result: { ok: boolean } }
-  'terminal.stop': { params: { sessionId: number }; result: { ok: boolean } }
+  'ai.config.get': { params: undefined; result: AiConfigView }
+  'ai.config.update': { params: { patch: AiConfigPatch }; result: AiConfigView }
+  'ai.test': { params: undefined; result: AiTestResult }
+  'ai.history': { params: { workspaceId?: string } | undefined; result: AiHistoryResult }
+  'ai.send': { params: { workspaceId?: string; message: string; activePath?: string }; result: AiSendResult }
+  'ai.stop': { params: { workspaceId?: string } | undefined; result: { ok: boolean } }
+  'ai.clear': { params: { workspaceId?: string } | undefined; result: { ok: boolean } }
 }
 
 export type Method = keyof MethodMap

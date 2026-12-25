@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { logoutAccount, openAuthDialog, openProfileDialog, syncNowWithToast } from '@/actions'
+import { useAiStore } from '@/stores/ai'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
-import { useUiStore } from '@/stores/ui'
+import { useUiStore, type SettingsTab } from '@/stores/ui'
 import { useUpdateStore } from '@/stores/update'
 import { useWorkspaceStore } from '@/stores/workspace'
 
@@ -12,17 +13,130 @@ const ui = useUiStore()
 const sync = useSyncStore()
 const update = useUpdateStore()
 const workspace = useWorkspaceStore()
-
-type SettingsTab = 'appearance' | 'editor' | 'sync' | 'update'
+const ai = useAiStore()
 
 const activeTab = ref<SettingsTab>('appearance')
 
 const tabs: { id: SettingsTab; label: string }[] = [
   { id: 'appearance', label: '外观' },
   { id: 'editor', label: '编辑器' },
+  { id: 'ai', label: 'AI 助手' },
   { id: 'sync', label: '云端备份' },
   { id: 'update', label: '更新' },
 ]
+
+interface AiProviderPreset {
+  id: string
+  label: string
+  baseUrl: string
+  model: string
+}
+
+const aiPresets: AiProviderPreset[] = [
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
+  {
+    id: 'qwen',
+    label: '通义千问（DashScope）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+  },
+  { id: 'zhipu', label: '智谱 GLM', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { id: 'moonshot', label: 'Kimi（Moonshot）', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    model: 'deepseek-ai/DeepSeek-V3',
+  },
+  { id: 'custom', label: '自定义（OpenAI 兼容）', baseUrl: '', model: '' },
+]
+
+const aiProvider = ref('deepseek')
+const aiBaseUrl = ref('')
+const aiModel = ref('')
+const aiTemperature = ref(0.3)
+const aiApiKey = ref('')
+const aiMessage = ref('')
+const aiMessageKind = ref<'error' | 'info'>('error')
+const aiBusy = ref(false)
+
+function loadAiDraft(): void {
+  const config = ai.config
+  aiProvider.value = aiPresets.some((item) => item.id === config.provider) ? config.provider : 'custom'
+  aiBaseUrl.value = config.baseUrl
+  aiModel.value = config.model
+  aiTemperature.value = Number.isFinite(config.temperature) ? config.temperature : 0.3
+  aiApiKey.value = ''
+}
+
+function selectTab(tab: SettingsTab): void {
+  activeTab.value = tab
+  ui.settingsTab = tab
+}
+
+function onAiProviderChange(event: Event): void {
+  const value = (event.target as HTMLSelectElement).value
+  aiProvider.value = value
+  const preset = aiPresets.find((item) => item.id === value)
+  if (preset && preset.id !== 'custom') {
+    aiBaseUrl.value = preset.baseUrl
+    aiModel.value = preset.model
+  }
+  aiMessage.value = ''
+}
+
+async function handleSaveAi(): Promise<boolean> {
+  aiMessage.value = ''
+  try {
+    const apiKey = aiApiKey.value.trim()
+    await ai.saveConfig({
+      provider: aiProvider.value,
+      baseUrl: aiBaseUrl.value.trim(),
+      model: aiModel.value.trim(),
+      temperature: aiTemperature.value,
+      ...(apiKey ? { apiKey } : {}),
+    })
+    aiApiKey.value = ''
+    loadAiDraft()
+    aiMessageKind.value = 'info'
+    aiMessage.value = '已保存 AI 助手配置'
+    return true
+  } catch (error) {
+    aiMessageKind.value = 'error'
+    aiMessage.value = `保存失败：${errorText(error)}`
+    return false
+  }
+}
+
+async function handleTestAi(): Promise<void> {
+  if (aiBusy.value) return
+  aiBusy.value = true
+  try {
+    const saved = await handleSaveAi()
+    if (!saved) return
+    const result = await ai.testConnection()
+    aiMessageKind.value = result.ok ? 'info' : 'error'
+    aiMessage.value = result.message
+  } catch (error) {
+    aiMessageKind.value = 'error'
+    aiMessage.value = `测试失败：${errorText(error)}`
+  } finally {
+    aiBusy.value = false
+  }
+}
+
+async function handleClearAiKey(): Promise<void> {
+  try {
+    await ai.saveConfig({ clearApiKey: true })
+    aiApiKey.value = ''
+    aiMessageKind.value = 'info'
+    aiMessage.value = '已清除保存的 API Key'
+  } catch (error) {
+    aiMessageKind.value = 'error'
+    aiMessage.value = `清除失败：${errorText(error)}`
+  }
+}
 
 const spaceName = ref('')
 const selectedSpaceId = ref('')
@@ -67,6 +181,9 @@ watch(
   (open) => {
     if (!open) return
     message.value = ''
+    activeTab.value = ui.settingsTab || 'appearance'
+    aiMessage.value = ''
+    void ai.loadConfig().then(() => loadAiDraft())
     void update.refreshInfo()
     void sync.refresh().then(() => {
       if (sync.status.loggedIn) void loadSpacesSafe()
@@ -231,7 +348,7 @@ const syncStatusText = computed(() => {
             :class="{ active: activeTab === tab.id }"
             role="tab"
             :aria-selected="activeTab === tab.id"
-            @click="activeTab = tab.id"
+            @click="selectTab(tab.id)"
           >
             <svg
               v-if="tab.id === 'appearance'"
@@ -257,6 +374,19 @@ const syncStatusText = computed(() => {
             >
               <path d="M10.8 2.4l2.8 2.8-8 8H2.8v-2.8z" />
               <path d="M9.3 3.9l2.8 2.8" />
+            </svg>
+            <svg
+              v-else-if="tab.id === 'ai'"
+              class="nav-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M7.4 2.2l1.3 3.7 3.7 1.3-3.7 1.3-1.3 3.7-1.3-3.7-3.7-1.3 3.7-1.3z" />
+              <path d="M12.6 1.8v2.4M11.4 3h2.4" />
             </svg>
             <svg
               v-else-if="tab.id === 'sync'"
@@ -351,6 +481,78 @@ const syncStatusText = computed(() => {
             </div>
           </section>
 
+          <section v-else-if="activeTab === 'ai'" class="tab-pane">
+            <div class="pane-head">
+              <div class="pane-title">AI 助手</div>
+              <div class="pane-desc">配置 OpenAI 兼容的大模型接口，API Key 只保存在本机</div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">服务商</span>
+              <select class="sync-select" :value="aiProvider" @change="onAiProviderChange">
+                <option v-for="preset in aiPresets" :key="preset.id" :value="preset.id">{{ preset.label }}</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">接口地址 <em>Base URL</em></span>
+              <input
+                v-model="aiBaseUrl"
+                class="sync-input ai-field"
+                placeholder="https://api.deepseek.com"
+                spellcheck="false"
+              />
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">
+                API Key
+                <em v-if="ai.config.hasApiKey">
+                  已配置 {{ ai.config.apiKeyMasked }}<template v-if="ai.config.apiKeyFromEnv">（环境变量优先）</template>
+                </em>
+                <em v-else>未配置</em>
+              </span>
+              <div class="sync-inline">
+                <input
+                  v-model="aiApiKey"
+                  class="sync-input ai-field"
+                  type="password"
+                  autocomplete="off"
+                  :placeholder="ai.config.hasApiKey ? '留空保持不变' : 'sk-...'"
+                />
+                <button
+                  v-if="ai.config.hasApiKey && !ai.config.apiKeyFromEnv"
+                  class="btn small"
+                  @click="handleClearAiKey"
+                >
+                  清除
+                </button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">模型</span>
+              <input v-model="aiModel" class="sync-input ai-field" placeholder="deepseek-chat" spellcheck="false" />
+            </div>
+            <div class="setting-row">
+              <span class="setting-label">
+                温度 <em>{{ aiTemperature.toFixed(1) }}：越低越稳定，越高越有创造性</em>
+              </span>
+              <input
+                v-model.number="aiTemperature"
+                class="slider"
+                type="range"
+                min="0"
+                max="1.2"
+                step="0.1"
+              />
+            </div>
+            <div class="ai-settings-actions">
+              <button class="btn primary small" :disabled="aiBusy" @click="handleSaveAi">保存</button>
+              <button class="btn small" :disabled="aiBusy" @click="handleTestAi">
+                {{ aiBusy ? '测试中…' : '保存并测试连接' }}
+              </button>
+              <span class="ai-env-hint">也可通过环境变量 SIGNOTE_AI_API_KEY / SIGNOTE_AI_BASE_URL / SIGNOTE_AI_MODEL 覆盖</span>
+            </div>
+            <div v-if="aiMessage" class="sync-message" :class="aiMessageKind">{{ aiMessage }}</div>
+          </section>
+
           <section v-else-if="activeTab === 'sync'" class="tab-pane">
             <div class="pane-head">
               <div class="pane-title">云端备份</div>
@@ -358,7 +560,7 @@ const syncStatusText = computed(() => {
             </div>
 
             <template v-if="!sync.status.loggedIn">
-              <div class="sync-hint">登录账号后即可把当前文件夹备份到云端，多台设备绑定同一备份空间即可互相同步。</div>
+              <div class="sync-hint">登录账号后即可把当前工作区备份到云端，多台设备绑定同一备份空间即可互相同步。</div>
               <div class="sync-actions">
                 <button class="btn primary small" @click="openAuthDialog()">登录 / 注册账号…</button>
               </div>
@@ -394,7 +596,7 @@ const syncStatusText = computed(() => {
                   </div>
                 </div>
                 <div class="setting-row">
-                  <span class="setting-label">当前文件夹</span>
+                  <span class="setting-label">当前工作区</span>
                   <span v-if="sync.status.bound" class="sync-state">
                     已绑定「{{ sync.status.spaceName || sync.status.spaceId }}」
                     <button class="link-btn" @click="handleUnbind">解绑</button>
@@ -402,8 +604,8 @@ const syncStatusText = computed(() => {
                   <span v-else class="sync-state muted">未绑定</span>
                 </div>
                 <div v-if="!sync.status.bound && sync.spaces.length === 0" class="setting-row">
-                  <span class="setting-label">一键开启 <em>自动创建备份空间并绑定当前文件夹</em></span>
-                  <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前文件夹</button>
+                  <span class="setting-label">一键开启 <em>自动创建备份空间并绑定当前工作区</em></span>
+                  <button class="btn small primary" :disabled="sync.status.syncing" @click="handleQuickBackup">备份当前工作区</button>
                 </div>
                 <div class="setting-row">
                   <span class="setting-label">自动备份 <em>实时自动备份：保存后自动上传，定时拉取云端变更</em></span>
@@ -419,7 +621,7 @@ const syncStatusText = computed(() => {
                   </button>
                 </div>
               </template>
-              <div v-else class="sync-hint">打开文件夹后可为当前文件夹绑定云端备份空间。</div>
+              <div v-else class="sync-hint">打开工作区后可为当前工作区绑定云端备份空间。</div>
 
               <div class="sync-status-line" :class="{ error: !!sync.status.lastError }">{{ syncStatusText }}</div>
             </template>
@@ -698,6 +900,22 @@ const syncStatusText = computed(() => {
 .sync-input.compact {
   width: 130px;
   flex: none;
+}
+.ai-field {
+  width: 240px;
+  flex: none;
+}
+.ai-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0 4px;
+}
+.ai-env-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+  line-height: 1.4;
 }
 .sync-select {
   width: 190px;

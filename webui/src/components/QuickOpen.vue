@@ -67,7 +67,7 @@ function choose(index?: number): void {
   const item = candidates.value[index ?? selected.value]
   if (!item) return
   ui.quickOpenVisible = false
-  void tabs.openFile(item.path)
+  void tabs.openFile(item.path, { workspaceId: workspace.activeId ?? undefined })
 }
 
 function close(): void {
@@ -97,7 +97,7 @@ onMounted(async () => {
       />
       <div ref="listEl" class="quick-list">
         <div v-if="candidates.length === 0" class="quick-empty">
-          {{ workspace.allFiles.length === 0 ? '当前文件夹中没有笔记' : '没有匹配的笔记' }}
+          {{ workspace.allFiles.length === 0 ? '当前工作区中没有笔记' : '没有匹配的笔记' }}
         </div>
         <button
           v-for="(item, index) in candidates"

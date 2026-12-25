@@ -11,49 +11,91 @@ public class WorkspaceServiceTests : IDisposable
 {
     private readonly TempWorkspace _ws = new();
     private readonly string _storeFile;
+    private readonly string _workspacesRoot;
 
     public WorkspaceServiceTests()
     {
         _storeFile = Path.Combine(_ws.Root, "data", "workspaces.json");
+        _workspacesRoot = Path.Combine(_ws.Root, "data", "Workspaces");
     }
 
     public void Dispose() => _ws.Dispose();
 
+    private WorkspaceService NewService() => new(_storeFile, _workspacesRoot);
+
     [Fact]
-    public void Open_RegistersAndReusesSameId()
+    public void Create_CreatesFolderUnderWorkspacesRootAndActivates()
     {
-        var service = new WorkspaceService(_storeFile);
-        Workspace first = service.Open(_ws.Root);
-        Workspace second = service.Open(_ws.Root + Path.DirectorySeparatorChar);
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+
+        Assert.Equal("Java", ws.Name);
+        Assert.True(Directory.Exists(ws.Path));
+        Assert.StartsWith(Path.GetFullPath(_workspacesRoot), ws.Path, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(ws.Id, service.Current?.Id);
+        Assert.Single(service.ListRecent());
+    }
+
+    [Fact]
+    public void Create_SameNameGetsUniqueFolder()
+    {
+        var service = NewService();
+        Workspace first = service.Create("Java");
+        Workspace second = service.Create("Java");
+
+        Assert.NotEqual(first.Id, second.Id);
+        Assert.NotEqual(first.Path, second.Path);
+        Assert.Equal("Java (2)", second.Name);
+        Assert.Equal(2, service.ListRecent().Count);
+    }
+
+    [Fact]
+    public void Open_RejectsPathOutsideWorkspacesRoot()
+    {
+        var service = NewService();
+        string external = Path.Combine(_ws.Root, "external");
+        Directory.CreateDirectory(external);
+
+        Assert.Throws<InvalidOperationException>(() => service.Open(external));
+    }
+
+    [Fact]
+    public void Open_InsideRootRegistersAndReusesSameId()
+    {
+        var service = NewService();
+        string dir = Path.Combine(_workspacesRoot, "Python");
+        Directory.CreateDirectory(dir);
+        Workspace first = service.Open(dir);
+        Workspace second = service.Open(dir + Path.DirectorySeparatorChar);
 
         Assert.Equal(first.Id, second.Id);
-        Assert.Equal(Path.GetFullPath(_ws.Root), first.Path);
+        Assert.Equal(Path.GetFullPath(dir), first.Path);
         Assert.Equal(first.Id, service.Current?.Id);
         Assert.Single(service.ListRecent());
     }
 
     [Fact]
-    public void Open_PersistsAcrossInstances()
+    public void Open_MissingDirectoryThrows()
     {
-        var service = new WorkspaceService(_storeFile);
-        Workspace ws = service.Open(_ws.Root);
-
-        var reloaded = new WorkspaceService(_storeFile);
-        Assert.Equal(ws.Id, reloaded.Current?.Id);
+        var service = NewService();
+        Assert.Throws<InvalidOperationException>(() => service.Open(Path.Combine(_workspacesRoot, "missing")));
     }
 
     [Fact]
-    public void Open_MissingDirectoryThrows()
+    public void Create_PersistsAcrossInstances()
     {
-        var service = new WorkspaceService(_storeFile);
-        Assert.Throws<InvalidOperationException>(() => service.Open(Path.Combine(_ws.Root, "missing")));
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+
+        var reloaded = NewService();
+        Assert.Equal(ws.Id, reloaded.Current?.Id);
     }
 
     [Fact]
     public void Close_KeepsRecentButClearsCurrent()
     {
-        var service = new WorkspaceService(_storeFile);
-        service.Open(_ws.Root);
+        var service = NewService();
+        service.Create("Java");
         service.Close();
 
         Assert.Null(service.Current);
@@ -61,14 +103,97 @@ public class WorkspaceServiceTests : IDisposable
     }
 
     [Fact]
-    public void RemoveRecent_RemovesItem()
+    public void RemoveRecent_RemovesItemButKeepsFolder()
     {
-        var service = new WorkspaceService(_storeFile);
-        Workspace ws = service.Open(_ws.Root);
+        var service = NewService();
+        Workspace ws = service.Create("Java");
         service.RemoveRecent(ws.Id);
 
         Assert.Null(service.Current);
         Assert.Empty(service.ListRecent());
+        Assert.True(Directory.Exists(ws.Path));
+    }
+
+    [Fact]
+    public void MultipleWorkspaces_ActivateSwitchesCurrentAndKeepsAll()
+    {
+        var service = NewService();
+        Workspace java = service.Create("Java");
+        Workspace python = service.Create("Python");
+        Assert.Equal(python.Id, service.Current?.Id);
+        Assert.Equal(2, service.ListRecent().Count);
+
+        Workspace activated = service.Activate(java.Id);
+        Assert.Equal(java.Id, activated.Id);
+        Assert.Equal(java.Id, service.Current?.Id);
+        Assert.Equal(2, service.ListRecent().Count);
+
+        var reloaded = NewService();
+        Assert.Equal(java.Id, reloaded.Current?.Id);
+        Assert.Equal(2, reloaded.ListRecent().Count);
+    }
+
+    [Fact]
+    public void Rename_UpdatesDisplayNameOnly()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+
+        Workspace renamed = service.Rename(ws.Id, "  我的知识库  ");
+        Assert.Equal("我的知识库", renamed.Name);
+        Assert.Equal(ws.Path, renamed.Path);
+        Assert.Equal("我的知识库", NewService().Get(ws.Id)?.Name);
+    }
+
+    [Fact]
+    public void ImportFolder_CopiesExternalFolderIntoWorkspacesRoot()
+    {
+        var service = NewService();
+        string external = Path.Combine(_ws.Root, "external-python");
+        Directory.CreateDirectory(external);
+        File.WriteAllText(Path.Combine(external, "a.md"), "# A");
+
+        Workspace ws = service.ImportFolder(external);
+
+        Assert.StartsWith(Path.GetFullPath(_workspacesRoot), ws.Path, StringComparison.OrdinalIgnoreCase);
+        Assert.NotEqual(Path.GetFullPath(external), Path.GetFullPath(ws.Path));
+        Assert.True(File.Exists(Path.Combine(ws.Path, "a.md")));
+        Assert.True(File.Exists(Path.Combine(external, "a.md")));
+        Assert.Equal(ws.Id, service.Current?.Id);
+    }
+
+    [Fact]
+    public void ImportFolder_ExistingFolderInsideRootRegistersWithoutCopying()
+    {
+        var service = NewService();
+        string dir = Path.Combine(_workspacesRoot, "已有工作区");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "note.md"), "# Note");
+
+        Workspace ws = service.ImportFolder(dir);
+
+        Assert.Equal(Path.GetFullPath(dir), Path.GetFullPath(ws.Path));
+        Assert.True(File.Exists(Path.Combine(ws.Path, "note.md")));
+        Assert.Equal(ws.Id, service.Current?.Id);
+    }
+
+    [Fact]
+    public void LegacyExternalWorkspace_IsMigratedIntoWorkspacesRoot()
+    {
+        string external = Path.Combine(_ws.Root, "legacy-java");
+        Directory.CreateDirectory(external);
+        File.WriteAllText(Path.Combine(external, "legacy.md"), "# Legacy");
+        Directory.CreateDirectory(Path.GetDirectoryName(_storeFile)!);
+        string escaped = external.Replace("\\", "\\\\");
+        string json = $"{{\"currentId\":\"legacy1\",\"items\":[{{\"id\":\"legacy1\",\"name\":\"Java\",\"path\":\"{escaped}\",\"lastOpenedAt\":\"2026-01-01T00:00:00.0000000+00:00\"}}]}}";
+        File.WriteAllText(_storeFile, json);
+
+        var service = NewService();
+        Workspace? ws = service.Get("legacy1");
+        Assert.NotNull(ws);
+        Assert.StartsWith(Path.GetFullPath(_workspacesRoot), ws!.Path, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(Path.Combine(ws.Path, "legacy.md")));
+        Assert.Equal("legacy1", service.Current?.Id);
     }
 }
 
@@ -245,5 +370,27 @@ public class SettingsAndSessionTests : IDisposable
         Assert.Equal(["a.md", "sub/b.md"], loaded.OpenFiles);
         Assert.Equal("sub/b.md", loaded.ActiveFile);
         Assert.Equal("outline", loaded.SidebarTab);
+    }
+
+    [Fact]
+    public void Session_MultiWorkspaceRoundTrips()
+    {
+        string file = Path.Combine(_ws.Root, "session.json");
+        new SessionStore(file).Save(new SessionState
+        {
+            WorkspaceId = "w2",
+            ActiveWorkspaceId = "w2",
+            Workspaces =
+            [
+                new WorkspaceSessionState { WorkspaceId = "w1", OpenFiles = ["java/a.md"], ActiveFile = "java/a.md", Mode = "source" },
+                new WorkspaceSessionState { WorkspaceId = "w2", OpenFiles = ["python/b.md"], ActiveFile = "python/b.md" },
+            ],
+        });
+
+        SessionState loaded = new SessionStore(file).Load();
+        Assert.Equal("w2", loaded.ActiveWorkspaceId);
+        Assert.Equal(2, loaded.Workspaces.Count);
+        Assert.Equal("java/a.md", loaded.Workspaces[0].OpenFiles[0]);
+        Assert.Equal("source", loaded.Workspaces[0].Mode);
     }
 }

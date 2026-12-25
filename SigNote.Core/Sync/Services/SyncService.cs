@@ -26,8 +26,7 @@ public sealed class SyncService : IDisposable
     private readonly Dictionary<string, CancellationTokenSource> _timers = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _syncing = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _pollCts = new();
-    private string? _activeWorkspaceId;
-    private string? _activeWorkspacePath;
+    private readonly Dictionary<string, string> _activeWorkspaces = new(StringComparer.Ordinal);
     private Task? _pollTask;
     private bool _disposed;
 
@@ -184,7 +183,7 @@ public sealed class SyncService : IDisposable
     public void BindSpace(string workspaceId, SyncSpaceInfo space)
     {
         if (string.IsNullOrWhiteSpace(workspaceId))
-            throw new SyncApiException("invalid_workspace", "请先打开文件夹");
+            throw new SyncApiException("invalid_workspace", "请先打开工作区");
         if (space is null || string.IsNullOrWhiteSpace(space.Id))
             throw new SyncApiException("invalid_space", "请选择同步空间");
         _store.Update(c =>
@@ -207,9 +206,9 @@ public sealed class SyncService : IDisposable
     // ------------------------------------------------------------------ 同步
 
     /// <summary>
-    /// 自动备份入口：已登录且开启自动备份时，如果当前文件夹还没有绑定备份空间，
-    /// 优先复用云端已有空间（同名空间、唯一空间，或本地为空时文件最多的空间，适配新设备登录），
-    /// 云端还没有任何空间时才新建，然后立即排队同步拉取云端数据。
+    /// 自动备份入口：已登录且开启自动备份时，如果当前工作区还没有绑定备份空间，
+    /// 只复用与工作区同名的云端空间（用于同一工作区在新设备上恢复数据），
+    /// 找不到同名空间时新建一个以工作区命名的空间，避免新建工作区被误绑到其他工作区的空间并拉取无关文件。
     /// </summary>
     public async Task EnsureAutoBackupAsync(string workspaceId, string workspacePath, string workspaceName, CancellationToken ct = default)
     {
@@ -228,19 +227,16 @@ public sealed class SyncService : IDisposable
         try
         {
             List<SyncSpaceInfo> spaces = await ListSpacesAsync(ct).ConfigureAwait(false);
+            // 已经绑定到其他本地工作区的空间不能复用，避免两个工作区共用同一份云端数据
+            HashSet<string> boundElsewhere = _store.Get().Workspaces
+                .Where(pair => !string.Equals(pair.Key, workspaceId, StringComparison.Ordinal))
+                .Select(pair => pair.Value.SpaceId)
+                .Where(id => !string.IsNullOrEmpty(id))
+                .ToHashSet(StringComparer.Ordinal);
             SyncSpaceInfo? target = spaces.FirstOrDefault(
-                s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (target is null && spaces.Count == 1)
-                target = spaces[0];
-            if (target is null && spaces.Count > 1 && IsLocalWorkspaceEmpty(workspacePath))
-                target = spaces.OrderByDescending(s => s.FileCount).First();
+                s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase) && !boundElsewhere.Contains(s.Id));
             if (target is null)
-            {
-                // 云端有多个空间且本地已有文件时不自动猜测，避免绑定错空间或重复建空间
-                if (spaces.Count > 0)
-                    return;
                 target = await CreateSpaceAsync(name, ct).ConfigureAwait(false);
-            }
             BindSpace(workspaceId, target);
             ScheduleSync(workspaceId, workspacePath);
         }
@@ -250,45 +246,42 @@ public sealed class SyncService : IDisposable
         }
         catch
         {
-            // 自动绑定失败时不影响本地使用，下次打开文件夹或保存时重试
+            // 自动绑定失败时不影响本地使用，下次打开工作区或保存时重试
         }
     }
 
-    private static bool IsLocalWorkspaceEmpty(string workspacePath)
-    {
-        try
-        {
-            SyncScanResult scan = SyncScanner.Scan(workspacePath);
-            // 有跳过 / 无法枚举的目录时不能确定本地为空，避免自动绑定到错误的空间
-            return scan.Files.Count == 0 && scan.Skipped.Count == 0 && scan.FailedDirs.Count == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    /// <summary>记录当前活动工作区，并启动定时轮询拉取云端变更，实现自动双向同步。</summary>
+    /// <summary>记录一个活动工作区，并启动定时轮询拉取云端变更，实现多工作区自动双向同步。</summary>
     public void SetActiveWorkspace(string workspaceId, string workspacePath)
     {
-        if (_disposed)
+        if (_disposed || string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(workspacePath))
             return;
         lock (_activeLock)
-        {
-            _activeWorkspaceId = workspaceId;
-            _activeWorkspacePath = workspacePath;
-        }
+            _activeWorkspaces[workspaceId] = workspacePath;
         StartPolling();
     }
 
-    /// <summary>关闭工作区后停止定时轮询。</summary>
+    /// <summary>移除一个活动工作区的轮询（关闭 / 移除工作区时调用）。</summary>
+    public void ClearActiveWorkspace(string workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+            return;
+        lock (_activeLock)
+            _activeWorkspaces.Remove(workspaceId);
+        lock (_timerLock)
+        {
+            if (_timers.Remove(workspaceId, out CancellationTokenSource? timer))
+            {
+                try { timer.Cancel(); } catch { }
+                try { timer.Dispose(); } catch { }
+            }
+        }
+    }
+
+    /// <summary>清空全部活动工作区并停止定时轮询。</summary>
     public void ClearActiveWorkspace()
     {
         lock (_activeLock)
-        {
-            _activeWorkspaceId = null;
-            _activeWorkspacePath = null;
-        }
+            _activeWorkspaces.Clear();
     }
 
     private void StartPolling()
@@ -313,35 +306,36 @@ public sealed class SyncService : IDisposable
             {
                 break;
             }
-            string? workspaceId;
-            string? workspacePath;
+            List<KeyValuePair<string, string>> active;
             lock (_activeLock)
+                active = _activeWorkspaces.ToList();
+            foreach (KeyValuePair<string, string> item in active)
             {
-                workspaceId = _activeWorkspaceId;
-                workspacePath = _activeWorkspacePath;
-            }
-            if (string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(workspacePath))
-                continue;
-            if (_syncing.ContainsKey(workspaceId))
-                continue;
-            SyncConfig config = _store.Get();
-            if (!config.AutoSync || string.IsNullOrEmpty(config.Token) || string.IsNullOrEmpty(config.ServerUrl))
-                continue;
-            if (!config.Workspaces.TryGetValue(workspaceId, out SyncBinding? binding) || string.IsNullOrEmpty(binding.SpaceId))
-                continue;
-            if (!Directory.Exists(workspacePath))
-                continue;
-            try
-            {
-                await SyncNowAsync(workspaceId, workspacePath, ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch
-            {
-                // 错误已记录在绑定状态里，由状态事件通知界面
+                string workspaceId = item.Key;
+                string workspacePath = item.Value;
+                if (string.IsNullOrWhiteSpace(workspaceId) || string.IsNullOrWhiteSpace(workspacePath))
+                    continue;
+                if (_syncing.ContainsKey(workspaceId))
+                    continue;
+                SyncConfig config = _store.Get();
+                if (!config.AutoSync || string.IsNullOrEmpty(config.Token) || string.IsNullOrEmpty(config.ServerUrl))
+                    continue;
+                if (!config.Workspaces.TryGetValue(workspaceId, out SyncBinding? binding) || string.IsNullOrEmpty(binding.SpaceId))
+                    continue;
+                if (!Directory.Exists(workspacePath))
+                    continue;
+                try
+                {
+                    await SyncNowAsync(workspaceId, workspacePath, ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch
+                {
+                    // 错误已记录在绑定状态里，由状态事件通知界面
+                }
             }
         }
     }

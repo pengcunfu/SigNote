@@ -4,21 +4,22 @@ import { rpc } from '@/bridge/rpc'
 import {
   adjustFontSize,
   checkForUpdatesInteractive,
+  createWorkspaceDialog,
+  importFilesDialog,
+  importFolderDialog,
   insertImagePrompt,
   insertLinkPrompt,
   logoutAccount,
   openAuthDialog,
-  openFileDialog,
   openFind,
-  openFolderDialog,
   openProfileDialog,
   openSearchPanel,
   runEditorCommand,
   showAbout,
   showShortcuts,
   syncNowWithToast,
+  toggleAi,
   toggleSidebar,
-  toggleTerminal,
 } from '@/actions'
 import { useAppStore } from '@/stores/app'
 import { useSyncStore } from '@/stores/sync'
@@ -26,6 +27,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { useUiStore } from '@/stores/ui'
 import { useWorkspaceStore } from '@/stores/workspace'
 import BrandLogo from './BrandLogo.vue'
+import WorkspaceSwitcher from './WorkspaceSwitcher.vue'
 
 interface MenuItem {
   label?: string
@@ -59,12 +61,12 @@ const accountItems = computed<MenuItem[]>(() => {
   if (!sync.status.loggedIn) {
     return [
       { label: '登录云端备份…', action: () => openAuthDialog() },
-      { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
+      { label: '云端备份设置…', action: () => ui.openSettings('sync') },
     ]
   }
   return [
     { label: '个人信息…', action: () => openProfileDialog() },
-    { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
+    { label: '云端备份设置…', action: () => ui.openSettings('sync') },
     {
       label: sync.status.syncing ? '正在备份…' : '立即备份',
       disabled: !canSync.value || sync.status.syncing,
@@ -83,22 +85,23 @@ const menus = computed<MenuDef[]>(() => [
       { label: '新建笔记', shortcut: 'Ctrl+N', disabled: !hasWorkspace.value, action: () => void tabs.createNote('') },
       { label: '新建文件夹', disabled: !hasWorkspace.value, action: () => void workspace.createFolder('') },
       { separator: true },
-      { label: '打开文件…', shortcut: 'Ctrl+O', action: () => void openFileDialog() },
-      { label: '打开文件夹…', shortcut: 'Ctrl+Shift+O', action: () => void openFolderDialog() },
+      { label: '导入文件…', shortcut: 'Ctrl+O', action: () => void importFilesDialog() },
+      { label: '新建工作区…', shortcut: 'Ctrl+Shift+N', action: () => void createWorkspaceDialog() },
+      { label: '导入文件夹为新工作区…', shortcut: 'Ctrl+Shift+O', action: () => void importFolderDialog() },
       { separator: true },
       { label: '保存', shortcut: 'Ctrl+S', disabled: !hasTab.value, action: () => void tabs.saveActive() },
       { separator: true },
       { label: '关闭标签', shortcut: 'Ctrl+W', disabled: !hasTab.value, action: () => void tabs.closeActive() },
-      { label: '关闭文件夹', disabled: !hasWorkspace.value, action: () => void workspace.closeWorkspace() },
+      { label: '关闭当前工作区', disabled: !hasWorkspace.value, action: () => void workspace.closeWorkspace() },
       { separator: true },
       {
         label: sync.status.syncing ? '正在备份…' : '立即备份',
         disabled: !canSync.value || sync.status.syncing,
         action: () => void syncNowWithToast(),
       },
-      { label: '云端备份设置…', action: () => (ui.settingsVisible = true) },
+      { label: '云端备份设置…', action: () => ui.openSettings('sync') },
       { separator: true },
-      { label: '设置…', shortcut: 'Ctrl+,', action: () => (ui.settingsVisible = true) },
+      { label: '设置…', shortcut: 'Ctrl+,', action: () => ui.openSettings() },
       { label: '退出', action: () => void rpc.invoke('window.close') },
     ],
   },
@@ -110,7 +113,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: '重做', shortcut: 'Ctrl+Shift+Z', disabled: !hasTab.value, action: () => runEditorCommand('redo') },
       { separator: true },
       { label: '查找 / 替换', shortcut: 'Ctrl+F', disabled: !hasTab.value, action: () => openFind() },
-      { label: '在文件夹中搜索', shortcut: 'Ctrl+Shift+F', disabled: !hasWorkspace.value, action: () => openSearchPanel() },
+      { label: '在当前工作区中搜索', shortcut: 'Ctrl+Shift+F', disabled: !hasWorkspace.value, action: () => openSearchPanel() },
       { separator: true },
       { label: '快速打开', shortcut: 'Ctrl+P', disabled: !hasWorkspace.value, action: () => (ui.quickOpenVisible = true) },
     ],
@@ -159,7 +162,7 @@ const menus = computed<MenuDef[]>(() => [
       { label: '文件夹搜索', disabled: !hasWorkspace.value, action: () => showSidebar('search') },
       { label: '文档大纲', action: () => showSidebar('outline') },
       { separator: true },
-      { label: 'Claude Code 终端', shortcut: 'Ctrl+`', checked: ui.terminalVisible, action: () => toggleTerminal() },
+      { label: 'AI 助手', shortcut: 'Ctrl+`', checked: ui.aiVisible, action: () => toggleAi() },
       { label: '源码模式', shortcut: 'Ctrl+/', disabled: !hasTab.value, checked: isSource.value, action: () => toggleMode() },
       { label: app.isDark ? '切换到浅色主题' : '切换到深色主题', action: () => void app.toggleTheme() },
       { separator: true },
@@ -273,12 +276,15 @@ function close(): void {
       </div>
     </nav>
     <div class="spacer" />
+    <div class="titlebar-interactive workspace-chip">
+      <WorkspaceSwitcher variant="chip" />
+    </div>
     <button
       class="ai-chip titlebar-interactive"
-      :class="{ on: ui.terminalVisible }"
-      title="打开 / 收起 AI 助手（Claude Code 终端，Ctrl+`）"
+      :class="{ on: ui.aiVisible }"
+      title="打开 / 收起 AI 助手（Ctrl+`）"
       @mousedown.prevent
-      @click="toggleTerminal()"
+      @click="toggleAi()"
     >
       <svg width="14" height="14" viewBox="0 0 16 16">
         <path d="M7.4 2.2l1.3 3.7 3.7 1.3-3.7 1.3-1.3 3.7-1.3-3.7-3.7-1.3 3.7-1.3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
@@ -437,6 +443,10 @@ function close(): void {
 .spacer {
   flex: 1;
   height: 100%;
+}
+.workspace-chip {
+  flex: none;
+  margin-right: 4px;
 }
 .account-chip {
   display: inline-flex;

@@ -29,19 +29,22 @@ export interface DialogRequest {
   resolve: (value: string | boolean | null) => void
 }
 
+export type SettingsTab = 'appearance' | 'editor' | 'ai' | 'sync' | 'update'
+
 export const useUiStore = defineStore('ui', () => {
   const toasts = ref<ToastItem[]>([])
   const contextMenu = ref<{ x: number; y: number; items: ContextMenuItem[] } | null>(null)
   const dialog = ref<DialogRequest | null>(null)
   const quickOpenVisible = ref(false)
   const settingsVisible = ref(false)
+  const settingsTab = ref<SettingsTab>('appearance')
   const shortcutsVisible = ref(false)
   const authVisible = ref(false)
   const profileVisible = ref(false)
   const sidebarTab = ref<SidebarTab>('files')
-  /** 右侧 Claude Code 终端面板：首次打开后保持挂载，隐藏时保留终端会话 */
-  const terminalVisible = ref(false)
-  const terminalMounted = ref(false)
+  /** 右侧 AI 助手面板：首次打开后保持挂载，隐藏时保留对话与滚动位置 */
+  const aiVisible = ref(false)
+  const aiMounted = ref(false)
   /** 每次自增让搜索面板聚焦输入框 */
   const searchFocusTick = ref(0)
   /** 每次自增让查找栏聚焦输入框 */
@@ -111,13 +114,18 @@ export const useUiStore = defineStore('ui', () => {
     current?.resolve(result)
   }
 
-  function setTerminalVisible(visible: boolean): void {
-    terminalVisible.value = visible
-    if (visible) terminalMounted.value = true
+  function setAiVisible(visible: boolean): void {
+    aiVisible.value = visible
+    if (visible) aiMounted.value = true
   }
 
-  function toggleTerminal(): void {
-    setTerminalVisible(!terminalVisible.value)
+  function toggleAi(): void {
+    setAiVisible(!aiVisible.value)
+  }
+
+  function openSettings(tab: SettingsTab = 'appearance'): void {
+    settingsTab.value = tab
+    settingsVisible.value = true
   }
 
   return {
@@ -126,12 +134,13 @@ export const useUiStore = defineStore('ui', () => {
     dialog,
     quickOpenVisible,
     settingsVisible,
+    settingsTab,
     shortcutsVisible,
     authVisible,
     profileVisible,
     sidebarTab,
-    terminalVisible,
-    terminalMounted,
+    aiVisible,
+    aiMounted,
     searchFocusTick,
     findFocusTick,
     toast,
@@ -141,7 +150,8 @@ export const useUiStore = defineStore('ui', () => {
     alert,
     prompt,
     closeDialog,
-    setTerminalVisible,
-    toggleTerminal,
+    setAiVisible,
+    toggleAi,
+    openSettings,
   }
 })

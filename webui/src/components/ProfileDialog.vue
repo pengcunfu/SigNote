@@ -66,7 +66,7 @@ function close(): void {
 
 function openBackupSettings(): void {
   ui.profileVisible = false
-  ui.settingsVisible = true
+  ui.openSettings('sync')
 }
 
 async function handleSyncNow(): Promise<void> {
@@ -131,11 +131,11 @@ function handleLogout(): void {
 
         <div class="profile-section-title">云端备份</div>
         <div class="info-row">
-          <span class="info-label">当前文件夹</span>
+          <span class="info-label">当前工作区</span>
           <span v-if="workspace.workspace" class="info-value ellipsis" :title="workspace.workspace.path">
             {{ workspace.workspace.name }}
           </span>
-          <span v-else class="info-value muted">未打开文件夹</span>
+          <span v-else class="info-value muted">未打开工作区</span>
         </div>
         <div class="info-row">
           <span class="info-label">备份空间</span>
@@ -167,7 +167,7 @@ function handleLogout(): void {
             <span v-if="sync.status.bound && space.id === sync.status.spaceId" class="space-current">当前</span>
           </div>
         </div>
-        <div v-else class="profile-empty">还没有备份空间，可在「备份设置」中创建并绑定当前文件夹。</div>
+        <div v-else class="profile-empty">还没有备份空间，可在「备份设置」中创建并绑定当前工作区。</div>
 
         <div v-if="error" class="profile-error">{{ error }}</div>
       </div>

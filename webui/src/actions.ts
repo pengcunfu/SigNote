@@ -6,36 +6,87 @@ import { useTabsStore } from './stores/tabs'
 import { useUiStore } from './stores/ui'
 import { useUpdateStore } from './stores/update'
 import { useWorkspaceStore } from './stores/workspace'
+import { isMarkdownPath } from './utils/path'
 
 /** 菜单与快捷键共用的界面动作。 */
 
-export async function openFileDialog(): Promise<void> {
-  const result = await rpc.invoke('document.pickFile', { title: '打开笔记' }, { timeoutMs: 0 })
-  if (!result.path) return
-  await openFileByPath(result.path)
+/** 选择外部文件并导入到当前工作区（没有工作区时先引导新建一个）。 */
+export async function importFilesDialog(): Promise<void> {
+  const workspace = useWorkspaceStore()
+  const tabs = useTabsStore()
+  const ui = useUiStore()
+  if (!workspace.activeId) {
+    const created = await workspace.createWorkspaceInteractive()
+    if (!created) return
+  }
+  const result = await rpc.invoke(
+    'document.pickFiles',
+    { title: '导入文件到当前工作区' },
+    { timeoutMs: 0 },
+  )
+  if (!result.paths?.length) return
+  const wsId = workspace.activeId
+  if (!wsId) return
+  const imported = await workspace.importFiles(result.paths)
+  if (imported.length === 0) return
+  for (const path of imported) {
+    if (isMarkdownPath(path)) await tabs.openFile(path, { workspaceId: wsId })
+  }
+  ui.toast(
+    imported.length > 1 ? `已导入 ${imported.length} 个文件` : '已导入文件',
+    'success',
+    2200,
+  )
 }
 
-/** 打开任意绝对路径的笔记：在当前工作区内直接打开，否则把所在文件夹打开为工作区。 */
+/**
+ * 打开外部文件（文件关联 / 命令行启动）：
+ * 如果文件已经在某个工作区内则直接打开；否则复制导入到当前工作区（没有则新建「我的笔记」）。
+ */
 export async function openFileByPath(fullPath: string): Promise<void> {
   const workspace = useWorkspaceStore()
   const tabs = useTabsStore()
   const normalized = fullPath.replace(/\\/g, '/')
-  const current = workspace.workspace
-  if (current) {
-    const prefix = current.path.replace(/\\/g, '/').replace(/\/+$/, '') + '/'
-    if (normalized.toLowerCase().startsWith(prefix.toLowerCase())) {
-      await tabs.openFile(normalized.slice(prefix.length))
-      return
+  const lower = normalized.toLowerCase()
+
+  let match: { id: string; path: string } | null = null
+  for (const item of workspace.recent) {
+    const prefix = item.path.replace(/\\/g, '/').replace(/\/+$/, '') + '/'
+    if (lower.startsWith(prefix.toLowerCase()) && (!match || prefix.length > match.path.length)) {
+      match = { id: item.id, path: prefix }
     }
   }
-  const slash = normalized.lastIndexOf('/')
-  if (slash <= 0) return
-  const ws = await workspace.openWorkspace(normalized.slice(0, slash))
-  if (ws) await tabs.openFile(normalized.slice(slash + 1))
+  if (match) {
+    if (workspace.activeId !== match.id) {
+      const ws = await workspace.activateWorkspace(match.id)
+      if (!ws) return
+    }
+    await tabs.openFile(normalized.slice(match.path.length), { workspaceId: match.id })
+    return
+  }
+
+  if (!workspace.activeId) {
+    const existing = workspace.recent.find((w) => w.name === '我的笔记')
+    if (existing) {
+      const ws = await workspace.activateWorkspace(existing.id)
+      if (!ws) return
+    } else {
+      const created = await workspace.createWorkspace('我的笔记')
+      if (!created) return
+    }
+  }
+  const wsId = workspace.activeId
+  if (!wsId) return
+  const imported = await workspace.importFiles([fullPath])
+  if (imported.length > 0) await tabs.openFile(imported[0], { workspaceId: wsId })
 }
 
-export async function openFolderDialog(): Promise<void> {
-  await useWorkspaceStore().pickAndOpenFolder()
+export async function createWorkspaceDialog(): Promise<void> {
+  await useWorkspaceStore().createWorkspaceInteractive()
+}
+
+export async function importFolderDialog(): Promise<void> {
+  await useWorkspaceStore().importFolderAsWorkspace()
 }
 
 export function runEditorCommand(command: EditorCommand): void {
@@ -58,8 +109,8 @@ export function toggleSidebar(): void {
   void app.updateSettings({ sidebarVisible: !app.settings.sidebarVisible })
 }
 
-export function toggleTerminal(): void {
-  useUiStore().toggleTerminal()
+export function toggleAi(): void {
+  useUiStore().toggleAi()
 }
 
 export function adjustFontSize(delta: number): void {

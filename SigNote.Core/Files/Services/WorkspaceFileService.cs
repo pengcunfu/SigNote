@@ -171,6 +171,57 @@ public static class WorkspaceFileService
         return ToRelative(root, full);
     }
 
+    /// <summary>
+    /// 把外部文件导入（复制）到工作区指定目录，返回导入后的相对路径。
+    /// 同名文件自动加序号；来源已经在当前工作区内时直接返回原相对路径，不重复复制。
+    /// </summary>
+    public static List<string> ImportFiles(string root, string parentRel, IEnumerable<string> sourcePaths)
+    {
+        string rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        string parentFull = ResolvePath(root, parentRel);
+        if (!Directory.Exists(parentFull))
+            throw new DirectoryNotFoundException("目标文件夹不存在");
+
+        var imported = new List<string>();
+        foreach (string raw in sourcePaths ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            string source = Path.GetFullPath(raw.Trim());
+            if (!File.Exists(source))
+                throw new FileNotFoundException($"要导入的文件不存在：{raw}", raw);
+
+            if (source.StartsWith(rootFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                imported.Add(ToRelative(root, source));
+                continue;
+            }
+
+            string name = Path.GetFileName(source);
+            ValidateName(name);
+            string target = Path.Combine(parentFull, name);
+            if (File.Exists(target) || Directory.Exists(target))
+                target = UniqueImportPath(parentFull, name);
+            EnsureInside(root, target);
+            File.Copy(source, target, overwrite: false);
+            imported.Add(ToRelative(root, target));
+        }
+        return imported;
+    }
+
+    private static string UniqueImportPath(string dir, string name)
+    {
+        string stem = Path.GetFileNameWithoutExtension(name);
+        string ext = Path.GetExtension(name);
+        for (int i = 2; i < 10000; i++)
+        {
+            string candidate = Path.Combine(dir, $"{stem} ({i}){ext}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate))
+                return candidate;
+        }
+        return Path.Combine(dir, $"{stem} ({DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}){ext}");
+    }
+
     /// <summary>重命名文件或文件夹；文件新名称缺省扩展名时保留原扩展名。</summary>
     public static string Rename(string root, string relPath, string newName)
     {

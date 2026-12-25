@@ -117,13 +117,13 @@ function toggleMode(): void {
       </template>
       <button
         class="status-btn"
-        :class="{ active: ui.terminalVisible }"
-        title="Claude Code 终端 (Ctrl+`)"
-        @click="ui.toggleTerminal()"
+        :class="{ active: ui.aiVisible }"
+        title="AI 助手 (Ctrl+`)"
+        @click="ui.toggleAi()"
       >
         <svg width="14" height="14" viewBox="0 0 16 16">
-          <rect x="1.5" y="2.5" width="13" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.2" />
-          <path d="M4.5 6l2 2-2 2M8.2 10h3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+          <path d="M7.4 2.2l1.3 3.7 3.7 1.3-3.7 1.3-1.3 3.7-1.3-3.7-3.7-1.3 3.7-1.3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" />
+          <path d="M12.6 1.8v2.4M11.4 3h2.4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
         </svg>
       </button>
       <button class="status-btn" :title="app.isDark ? '切换到浅色主题' : '切换到深色主题'" @click="app.toggleTheme()">
@@ -135,7 +135,7 @@ function toggleMode(): void {
           <path d="M13.5 9.8A5.8 5.8 0 0 1 6.2 2.5a5.8 5.8 0 1 0 7.3 7.3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" />
         </svg>
       </button>
-      <button class="status-btn" title="设置 (Ctrl+,)" @click="ui.settingsVisible = true">
+      <button class="status-btn" title="设置 (Ctrl+,)" @click="ui.openSettings()">
         <svg width="14" height="14" viewBox="0 0 16 16">
           <circle cx="8" cy="8" r="2.1" fill="none" stroke="currentColor" stroke-width="1.3" />
           <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />

@@ -23,6 +23,8 @@ export interface JumpRequest {
 
 export interface Tab {
   id: string
+  /** 所属工作区 Id：不同工作区可以存在同名相对路径的文件 */
+  workspaceId: string
   path: string
   name: string
   content: string
@@ -51,21 +53,48 @@ export interface Tab {
 const MTIME_TOLERANCE_MS = 5
 
 export const useTabsStore = defineStore('tabs', () => {
-  const tabs = ref<Tab[]>([])
-  const activeId = ref<string | null>(null)
+  /** 全部工作区的标签页；界面只显示当前激活工作区的标签 */
+  const allTabList = ref<Tab[]>([])
+  /** workspaceId → 该工作区当前激活的标签 Id */
+  const activeByWorkspace = ref<Record<string, string | null>>({})
   const timers = new Map<string, number>()
   let nextTabId = 1
   let jumpSeq = 0
 
-  const activeTab = computed<Tab | null>(() => tabs.value.find((t) => t.id === activeId.value) ?? null)
+  const allTabs = computed<Tab[]>(() => allTabList.value)
+  const tabs = computed<Tab[]>(() => {
+    const wsId = useWorkspaceStore().activeId
+    return wsId ? allTabList.value.filter((t) => t.workspaceId === wsId) : []
+  })
+  const activeId = computed<string | null>(() => {
+    const wsId = useWorkspaceStore().activeId
+    return wsId ? (activeByWorkspace.value[wsId] ?? null) : null
+  })
+  const activeTab = computed<Tab | null>(
+    () => tabs.value.find((t) => t.id === activeId.value) ?? null,
+  )
   const hasTabs = computed(() => tabs.value.length > 0)
 
-  function findByPath(path: string): Tab | undefined {
-    return tabs.value.find((t) => t.path === path)
+  function setActiveId(workspaceId: string, id: string | null): void {
+    activeByWorkspace.value = { ...activeByWorkspace.value, [workspaceId]: id }
+  }
+
+  function activeIdFor(workspaceId: string): string | null {
+    return activeByWorkspace.value[workspaceId] ?? null
+  }
+
+  function tabsOf(workspaceId: string): Tab[] {
+    return allTabList.value.filter((t) => t.workspaceId === workspaceId)
+  }
+
+  function findByPath(path: string, workspaceId?: string): Tab | undefined {
+    const wsId = workspaceId ?? useWorkspaceStore().activeId
+    if (!wsId) return undefined
+    return allTabList.value.find((t) => t.workspaceId === wsId && t.path === path)
   }
 
   function find(id: string): Tab | undefined {
-    return tabs.value.find((t) => t.id === id)
+    return allTabList.value.find((t) => t.id === id)
   }
 
   function applyStats(tab: Tab, content: string): void {
@@ -75,10 +104,11 @@ export const useTabsStore = defineStore('tabs', () => {
     tab.lineCount = stats.lines
   }
 
-  function makeTab(path: string, read: DocumentReadResult): Tab {
+  function makeTab(workspaceId: string, path: string, read: DocumentReadResult): Tab {
     const name = basename(path)
     const tab: Tab = {
       id: `tab-${nextTabId++}`,
+      workspaceId,
       path,
       name,
       content: read.content,
@@ -115,6 +145,7 @@ export const useTabsStore = defineStore('tabs', () => {
   }
 
   interface OpenOptions {
+    workspaceId?: string
     activate?: boolean
     line?: number
     column?: number
@@ -125,54 +156,66 @@ export const useTabsStore = defineStore('tabs', () => {
   async function openFile(path: string, options: OpenOptions = {}): Promise<Tab | null> {
     const workspace = useWorkspaceStore()
     const ui = useUiStore()
-    const existing = findByPath(path)
+    const wsId = options.workspaceId ?? workspace.activeId
+    if (!wsId) return null
+    const existing = findByPath(path, wsId)
     if (existing) {
-      if (options.activate !== false) activeId.value = existing.id
+      if (options.activate !== false) setActiveId(wsId, existing.id)
       if (options.line !== undefined || options.query) {
         existing.jump = { query: options.query, line: options.line, column: options.column, seq: ++jumpSeq }
       }
-      void workspace.revealPath(path)
+      if (wsId === workspace.activeId) void workspace.revealPath(path)
       return existing
     }
 
     let read: DocumentReadResult
     try {
-      read = await rpc.invoke('document.read', { path })
+      read = await rpc.invoke('document.read', { workspaceId: wsId, path })
     } catch (error) {
       ui.toast(`无法打开文件：${error instanceof Error ? error.message : String(error)}`, 'error')
       return null
     }
 
-    const tab = makeTab(path, read)
+    const tab = makeTab(wsId, path, read)
     if (options.mode) tab.mode = options.mode
-    tabs.value.push(tab)
-    if (options.activate !== false) activeId.value = tab.id
+    allTabList.value.push(tab)
+    if (options.activate !== false) setActiveId(wsId, tab.id)
     if (options.line !== undefined || options.query) {
       tab.jump = { query: options.query, line: options.line, column: options.column, seq: ++jumpSeq }
     }
-    void workspace.revealPath(path)
+    if (wsId === workspace.activeId) void workspace.revealPath(path)
     return tab
   }
 
+  /** 激活某标签（自动切换到它所属工作区的激活标签，但不改变当前工作区）。 */
   function activate(id: string): void {
-    if (find(id)) activeId.value = id
+    const tab = find(id)
+    if (tab) setActiveId(tab.workspaceId, id)
   }
 
   function cycle(direction: 1 | -1): void {
-    if (tabs.value.length < 2) return
-    const index = tabs.value.findIndex((t) => t.id === activeId.value)
-    const next = (index + direction + tabs.value.length) % tabs.value.length
-    activeId.value = tabs.value[next].id
+    const visible = tabs.value
+    if (visible.length < 2) return
+    const index = visible.findIndex((t) => t.id === activeId.value)
+    const next = (index + direction + visible.length) % visible.length
+    const target = visible[next]
+    setActiveId(target.workspaceId, target.id)
   }
 
   function removeTab(id: string): void {
     clearTimer(id)
-    const index = tabs.value.findIndex((t) => t.id === id)
+    const tab = find(id)
+    if (!tab) return
+    const wsId = tab.workspaceId
+    const wsTabsBefore = tabsOf(wsId)
+    const indexInWs = wsTabsBefore.findIndex((t) => t.id === id)
+    const index = allTabList.value.findIndex((t) => t.id === id)
     if (index < 0) return
-    tabs.value.splice(index, 1)
-    if (activeId.value === id) {
-      const neighbor = tabs.value[index] ?? tabs.value[index - 1] ?? null
-      activeId.value = neighbor?.id ?? null
+    allTabList.value.splice(index, 1)
+    if (activeIdFor(wsId) === id) {
+      const remaining = tabsOf(wsId)
+      const neighbor = remaining[indexInWs] ?? remaining[indexInWs - 1] ?? null
+      setActiveId(wsId, neighbor?.id ?? null)
     }
   }
 
@@ -212,12 +255,17 @@ export const useTabsStore = defineStore('tabs', () => {
     if (activeId.value) await closeTab(activeId.value)
   }
 
-  async function closeAll(): Promise<void> {
-    for (const tab of [...tabs.value]) {
-      clearTimer(tab.id)
-      tabs.value = tabs.value.filter((t) => t.id !== tab.id)
-    }
-    activeId.value = null
+  /** 关闭某工作区的全部标签（不弹确认；调用方负责先 flush）。 */
+  async function closeAll(workspaceId?: string): Promise<void> {
+    const wsId = workspaceId ?? useWorkspaceStore().activeId
+    if (!wsId) return
+    for (const tab of tabsOf(wsId)) clearTimer(tab.id)
+    allTabList.value = allTabList.value.filter((t) => t.workspaceId !== wsId)
+    setActiveId(wsId, null)
+  }
+
+  async function closeWorkspaceTabs(workspaceId: string): Promise<void> {
+    await closeAll(workspaceId)
   }
 
   async function saveTab(id: string, force = false): Promise<boolean> {
@@ -232,6 +280,7 @@ export const useTabsStore = defineStore('tabs', () => {
     tab.saveError = null
     try {
       const result = await rpc.invoke('document.save', {
+        workspaceId: tab.workspaceId,
         path: tab.path,
         content,
         baseMtimeMs: tab.mtimeMs,
@@ -263,9 +312,19 @@ export const useTabsStore = defineStore('tabs', () => {
     if (activeId.value) await saveTab(activeId.value, force)
   }
 
-  /** 退出前把所有未保存的标签写盘（已删除的文件不自动重建）。 */
+  /** 退出前把所有工作区未保存的标签写盘（已删除的文件不自动重建）。 */
   async function flushAll(): Promise<void> {
-    for (const tab of tabs.value) {
+    for (const tab of [...allTabList.value]) {
+      clearTimer(tab.id)
+      if (tab.content !== tab.savedContent && tab.external?.kind !== 'deleted') {
+        await saveTab(tab.id, tab.conflict)
+      }
+    }
+  }
+
+  /** 关闭某工作区前把其中未保存的标签写盘。 */
+  async function flushWorkspace(workspaceId: string): Promise<void> {
+    for (const tab of tabsOf(workspaceId)) {
       clearTimer(tab.id)
       if (tab.content !== tab.savedContent && tab.external?.kind !== 'deleted') {
         await saveTab(tab.id, tab.conflict)
@@ -334,7 +393,7 @@ export const useTabsStore = defineStore('tabs', () => {
     if (!tab) return
     clearTimer(tab.id)
     try {
-      const read = await rpc.invoke('document.read', { path: tab.path })
+      const read = await rpc.invoke('document.read', { workspaceId: tab.workspaceId, path: tab.path })
       tab.content = read.content
       tab.savedContent = read.content
       tab.mtimeMs = read.mtimeMs
@@ -382,13 +441,13 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  async function checkExternalChanges(paths: string[], full: boolean): Promise<void> {
-    const targets = tabs.value.filter((t) => full || paths.includes(t.path))
+  async function checkExternalChanges(workspaceId: string, paths: string[], full: boolean): Promise<void> {
+    const targets = tabsOf(workspaceId).filter((t) => full || paths.includes(t.path))
     for (const tab of targets) {
       if (tab.saving) continue
       let stat: { exists: boolean; mtimeMs: number }
       try {
-        stat = await rpc.invoke('document.stat', { path: tab.path })
+        stat = await rpc.invoke('document.stat', { workspaceId: tab.workspaceId, path: tab.path })
       } catch {
         continue
       }
@@ -410,8 +469,8 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  function onRenamed(oldPath: string, newPath: string): void {
-    for (const tab of tabs.value) {
+  function onRenamed(workspaceId: string, oldPath: string, newPath: string): void {
+    for (const tab of tabsOf(workspaceId)) {
       if (tab.path === oldPath) {
         tab.path = newPath
         tab.name = basename(newPath)
@@ -422,8 +481,8 @@ export const useTabsStore = defineStore('tabs', () => {
     }
   }
 
-  function onDeleted(path: string): void {
-    for (const tab of tabs.value) {
+  function onDeleted(workspaceId: string, path: string): void {
+    for (const tab of tabsOf(workspaceId)) {
       if (tab.path === path || tab.path.startsWith(path + '/')) {
         clearTimer(tab.id)
         tab.external = { kind: 'deleted', mtimeMs: 0 }
@@ -433,25 +492,32 @@ export const useTabsStore = defineStore('tabs', () => {
 
   async function createNote(parent = ''): Promise<Tab | null> {
     const workspace = useWorkspaceStore()
+    const wsId = workspace.activeId
     const path = await workspace.createNote(parent)
-    if (!path) return null
-    return openFile(path)
+    if (!path || !wsId) return null
+    return openFile(path, { workspaceId: wsId })
   }
 
   return {
     tabs,
+    allTabs,
     activeId,
+    activeByWorkspace,
     activeTab,
     hasTabs,
     openFile,
     activate,
+    activeIdFor,
+    tabsOf,
     cycle,
     closeTab,
     closeActive,
     closeAll,
+    closeWorkspaceTabs,
     saveTab,
     saveActive,
     flushAll,
+    flushWorkspace,
     updateContent,
     updateOutline,
     markClean,

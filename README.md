@@ -48,11 +48,12 @@
 - 正文字号（`Ctrl+=` / `Ctrl+-` / `Ctrl+0`）、正文最大宽度、侧边栏宽度可调
 - 状态栏实时显示字数、字符数、行数与保存状态
 
-### Claude Code 终端
+### AI 助手（自研 Agent）
 
-- **右侧终端面板**：窗口右侧集成 Claude Code（`claude` 命令）终端，基于 Windows ConPTY 与 xterm.js 渲染，启动时自动以当前工作文件夹为工作目录（未打开文件夹时使用用户主目录）
-- **开关与快捷键**：标题栏「AI 助手」按钮、状态栏终端按钮、「视图 → Claude Code 终端」或 ``Ctrl+` `` 打开 / 收起；收起时终端会话继续运行，再次打开即恢复当前对话；面板内可一键重启、清屏或关闭，拖动左边缘可调整宽度并自动记忆
-- **交互**：支持彩色输出、选中后 `Ctrl+C` / `Ctrl+Shift+C` 复制（无选区时 `Ctrl+C` 发送中断）、`Ctrl+V` 粘贴；可把左侧文件树中的文件 / 文件夹直接拖进终端，在输入行插入其完整绝对路径（含空格自动加引号）；找不到 `claude` 命令时在面板内提示，可用 `SIGNOTE_CLAUDE_COMMAND` 覆盖启动命令
+- **内置 Agent**：窗口右侧集成 SigNote 自研 AI 助手，不依赖外部 `claude` 命令；在「设置 → AI 助手」中选择 DeepSeek、通义千问、智谱 GLM、Kimi、OpenAI、硅基流动或自定义 OpenAI 兼容接口，填写 Base URL、API Key、模型与温度即可使用，API Key 只保存在本机的 `ai.json`（也支持 `SIGNOTE_AI_API_KEY` / `SIGNOTE_AI_BASE_URL` / `SIGNOTE_AI_MODEL` 环境变量覆盖）
+- **笔记工具**：Agent 可列出、读取、搜索、新建、追加、重命名工作区内的笔记，删除移入系统回收站；所有路径都限制在当前工作区，修改已有笔记保留原编码与换行风格；自动携带当前打开的笔记作为上下文
+- **对话体验**：流式回复与 Markdown 渲染（代码高亮、表格、链接点击外部打开）、工具调用过程可展开查看、随时停止回复、开始新对话、按工作区保存历史对话
+- **开关与交互**：标题栏「AI 助手」按钮、状态栏 AI 按钮、「视图 → AI 助手」或 ``Ctrl+` `` 打开 / 收起；可拖动左边缘调整宽度并自动记忆；支持把左侧文件树中的文件拖进面板引用相对路径
 
 ### 自动更新
 
@@ -66,14 +67,14 @@
 | 层 | 技术 | 职责 |
 |----|------|------|
 | 宿主 `SigNote/` | .NET 10 + WPF 薄宿主 + WebView2 | 无边框窗口、WebView2 初始化、WebMessage JSON-RPC、`files.local` 本地图片服务 |
-| 服务层 `SigNote.Core/` | .NET 10 类库 | 工作区登记、文件树与文件操作、文档读写（编码 / 换行 / 冲突检测）、全文搜索、设置与会话持久化 |
+| 服务层 `SigNote.Core/` | .NET 10 类库 | 工作区登记、文件树与文件操作、文档读写（编码 / 换行 / 冲突检测）、全文搜索、AI 助手（模型客户端与笔记工具）、设置与会话持久化 |
 | 界面 `webui/` | Vue 3 + Vite + TypeScript + Pinia | 所见即所得编辑器（Milkdown）、源码编辑器（CodeMirror 6）、文件树、标签页、搜索、大纲等 |
 | 同步服务端 `SigNote.Server/` | ASP.NET Core + SQLite（`Microsoft.Data.Sqlite`） | 账号与令牌、同步空间、文件版本与冲突检测、按 SHA-256 存储文件内容 |
 | 测试 `SigNote.Tests/` | xunit | 路径安全、编码、文档冲突、搜索、设置、同步协议与服务端等纯逻辑测试 |
 
 宿主把 `webui/dist` 作为嵌入资源打进 exe，运行时解压到本地缓存并由 WebView2 虚拟主机加载；界面与服务层通过进程内 JSON-RPC 通信，无本地 HTTP 端口。
 
-数据目录：`文档\FNSoftware\SigNote`（`settings.json` / `workspaces.json` / `session.json` / `window.json` / `sync.json`），可用环境变量 `SIGNOTE_DATA_DIR` 覆盖。
+数据目录：`文档\FNSoftware\SigNote`（`settings.json` / `workspaces.json` / `session.json` / `window.json` / `sync.json` / `ai.json`），可用环境变量 `SIGNOTE_DATA_DIR` 覆盖。
 
 ## 同步服务端
 

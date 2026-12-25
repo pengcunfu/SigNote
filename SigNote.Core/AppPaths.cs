@@ -40,6 +40,9 @@ public static class AppPaths
 
     public static string LocalDataDirectory => Path.Combine(UserDataDirectory, "AppData");
 
+    /// <summary>工作区根目录：所有笔记工作区都创建在这里，避免用户误删或移动本地文件夹。</summary>
+    public static string WorkspacesDirectory => Path.Combine(UserDataDirectory, "Workspaces");
+
     public static string WorkspacesFile => Path.Combine(UserDataDirectory, "workspaces.json");
 
     public static string SettingsFile => Path.Combine(UserDataDirectory, "settings.json");
@@ -50,12 +53,20 @@ public static class AppPaths
 
     public static string SyncFile => Path.Combine(UserDataDirectory, "sync.json");
 
+    /// <summary>AI 助手配置（服务商、接口地址、API Key、模型），仅保存在本地。</summary>
+    public static string AiConfigFile => Path.Combine(UserDataDirectory, "ai.json");
+
+    /// <summary>AI 助手按工作区保存的对话历史。</summary>
+    public static string AiChatsDirectory => Path.Combine(LocalDataDirectory, "ai-chats");
+
     public static string LogDirectory => Path.Combine(LocalDataDirectory, "logs");
 
     public static void EnsureDirectories()
     {
         Directory.CreateDirectory(UserDataDirectory);
         Directory.CreateDirectory(LocalDataDirectory);
+        Directory.CreateDirectory(WorkspacesDirectory);
+        Directory.CreateDirectory(AiChatsDirectory);
         Directory.CreateDirectory(LogDirectory);
     }
 }

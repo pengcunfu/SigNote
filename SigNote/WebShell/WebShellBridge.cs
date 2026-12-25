@@ -42,6 +42,7 @@ internal sealed class WebShellBridge : IDisposable
     private bool _disposed;
     private bool _folderPickerOpen;
     private bool _filePickerOpen;
+    private bool _coverPickerOpen;
 
     public WebShellBridge(CoreWebView2 core, WebShellWindow window)
     {
@@ -326,6 +327,43 @@ internal sealed class WebShellBridge : IDisposable
                 return CoreServices.Workspaces.Rename(id, name);
             }
 
+            case "workspace.setCover":
+            {
+                string id = GetString(parameters, "id") ?? "";
+                string? cover = GetString(parameters, "cover");
+                return CoreServices.Workspaces.SetCover(id, cover);
+            }
+
+            case "workspace.pickCover":
+            {
+                string id = GetString(parameters, "id") ?? "";
+                Workspace target = CoreServices.Workspaces.Get(id)
+                    ?? throw new InvalidOperationException("工作区不存在或已被移除");
+                if (_coverPickerOpen)
+                    return null;
+                _coverPickerOpen = true;
+                try
+                {
+                    var dialog = new Microsoft.Win32.OpenFileDialog
+                    {
+                        Title = $"为「{target.Name}」选择封面图片",
+                        Multiselect = false,
+                        Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp)|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp|所有文件 (*.*)|*.*",
+                    };
+                    string? initial = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                    if (!string.IsNullOrEmpty(initial) && Directory.Exists(initial))
+                        dialog.InitialDirectory = initial;
+                    bool? ok = dialog.ShowDialog(_window);
+                    if (ok != true)
+                        return null;
+                    return CoreServices.Workspaces.PickCover(id, dialog.FileName);
+                }
+                finally
+                {
+                    _coverPickerOpen = false;
+                }
+            }
+
             case "workspace.removeRecent":
             {
                 string id = GetString(parameters, "id") ?? "";
@@ -454,6 +492,35 @@ internal sealed class WebShellBridge : IDisposable
                 string query = GetString(parameters, "query") ?? "";
                 bool caseSensitive = GetBool(parameters, "caseSensitive");
                 return CoreServices.Search.Search(workspace.Path, query, caseSensitive);
+            }
+
+            case "trash.list":
+            {
+                Workspace workspace = RequireWorkspace(parameters);
+                return new { items = TrashService.List(workspace.Path) };
+            }
+
+            case "trash.restore":
+            {
+                Workspace workspace = RequireWorkspace(parameters);
+                string id = GetString(parameters, "id") ?? "";
+                string path = TrashService.Restore(workspace.Path, id);
+                ScheduleSync(workspace);
+                return new { path };
+            }
+
+            case "trash.delete":
+            {
+                Workspace workspace = RequireWorkspace(parameters);
+                TrashService.DeletePermanently(workspace.Path, GetString(parameters, "id") ?? "");
+                return new { ok = true };
+            }
+
+            case "trash.empty":
+            {
+                Workspace workspace = RequireWorkspace(parameters);
+                TrashService.Empty(workspace.Path);
+                return new { ok = true };
             }
 
             case "document.read":

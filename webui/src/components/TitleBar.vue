@@ -157,6 +157,21 @@ const menus = computed<MenuDef[]>(() => [
     id: 'view',
     label: '视图',
     items: [
+      {
+        label: '工作空间',
+        action: () => {
+          ui.trashVisible = false
+          ui.workspaceHomeVisible = true
+        },
+      },
+      {
+        label: '回收站',
+        action: () => {
+          ui.workspaceHomeVisible = false
+          ui.trashVisible = true
+        },
+      },
+      { separator: true },
       { label: '切换侧边栏', shortcut: 'Ctrl+Shift+L', action: () => toggleSidebar() },
       { label: '文件列表', disabled: !hasWorkspace.value, action: () => showSidebar('files') },
       { label: '文件夹搜索', disabled: !hasWorkspace.value, action: () => showSidebar('search') },

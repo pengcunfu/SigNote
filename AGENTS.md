@@ -25,7 +25,7 @@
    - 源码模式（CodeMirror）的 keymap 必须保留 `{ key: 'Mod-/', run: () => true }` 排在 `defaultKeymap` 之前：Ctrl+/ 是全局「切换模式」快捷键，CodeMirror 自带的 `toggleComment` 会先把行包成 `<!-- -->`。
    - 编辑器控制器统一实现 `src/editor/controller.ts` 的 `EditorController` 接口，新增命令 / 查找能力时两种模式同步实现。
 7. 文档读写走 `CoreServices.Documents`（编码 / 换行保留、原子写、基于 mtime 的冲突检测），不要绕过它直接 `File.WriteAllText` 写笔记。所有相对路径经 `WorkspaceFileService.ResolvePath` 做越界校验。
-8. 删除文件 / 文件夹默认进系统回收站（`WorkspaceFileService.Delete` 的 `recycle=true`）；测试里传 `recycle=false`。
+8. 删除文件 / 文件夹默认移入应用内回收站（`WorkspaceFileService.Delete` 的 `recycle=true`，实际存放在工作区 `.trash` 目录，可在界面中恢复或永久删除）；测试里传 `recycle=false` 直接删除。
 9. 不要结束用户正在运行的 SigNote 进程：需要启动验证时用独立的 `SIGNOTE_DATA_DIR`（以及 `SIGNOTE_WEBVIEW2_USER_DATA_FOLDER`）另起实例，测完只关闭自己启动的那个。
 10. 同步协议改动必须同时更新两端：`SigNote.Core/Sync/Models/SyncModels.cs`（客户端 DTO）与 `SigNote.Server/Sync/SyncModels.cs`（服务端 DTO），字段按 camelCase 对应；服务端路径必须过 `SyncPath.Validate`。同步写入工作区文件后由文件监听通知界面刷新。
 11. 发版走 GitHub Releases：推送 `v*.*.*` 标签触发 `.github/workflows/release.yml`（校验 `VERSION` / csproj / `CHANGELOG.md`、构建 webui、跑测试、打包并 `gh release create`）。先提交版本与变更记录，再 `make release`。

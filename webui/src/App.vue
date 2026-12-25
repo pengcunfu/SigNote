@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { rpc } from '@/bridge/rpc'
 import type { SessionState } from '@/bridge/contracts'
 import {
@@ -26,7 +26,8 @@ import TitleBar from '@/components/TitleBar.vue'
 import Sidebar from '@/components/Sidebar.vue'
 import TabBar from '@/components/TabBar.vue'
 import EditorPane from '@/components/EditorPane.vue'
-import WelcomeView from '@/components/WelcomeView.vue'
+import WorkspaceHome from '@/components/WorkspaceHome.vue'
+import TrashView from '@/components/TrashView.vue'
 import StatusBar from '@/components/StatusBar.vue'
 import QuickOpen from '@/components/QuickOpen.vue'
 import DialogHost from '@/components/DialogHost.vue'
@@ -50,6 +51,12 @@ const ai = useAiStore()
 const booted = ref(false)
 let sessionTimer = 0
 let disposed = false
+
+/** 没有打开的笔记时显示「工作空间」页面；有标签页时也可从菜单主动打开 */
+const showTrash = computed(() => ui.trashVisible)
+const showHome = computed(
+  () => !ui.trashVisible && (ui.workspaceHomeVisible || tabs.tabs.length === 0),
+)
 
 async function bootstrap(): Promise<void> {
   await app.init()
@@ -182,6 +189,17 @@ watch(
   () => workspace.activeId ?? '',
   () => {
     void sync.refresh()
+  },
+)
+
+// 打开或切换笔记后自动退出「工作空间」页面
+watch(
+  () => tabs.activeId,
+  (id) => {
+    if (id) {
+      if (ui.workspaceHomeVisible) ui.workspaceHomeVisible = false
+      if (ui.trashVisible) ui.trashVisible = false
+    }
   },
 )
 
@@ -326,12 +344,13 @@ onBeforeUnmount(() => {
         <div class="editor-area">
           <EditorPane
             v-for="tab in tabs.tabs"
-            v-show="tab.id === tabs.activeId"
+            v-show="!showHome && !showTrash && tab.id === tabs.activeId"
             :key="tab.id"
             :tab="tab"
             :active="tab.id === tabs.activeId"
           />
-          <WelcomeView v-if="tabs.tabs.length === 0" />
+          <WorkspaceHome v-if="showHome" />
+          <TrashView v-if="showTrash" />
         </div>
       </main>
       <AiPanel v-if="ui.aiMounted" v-show="ui.aiVisible" />

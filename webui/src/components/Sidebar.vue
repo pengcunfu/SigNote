@@ -106,6 +106,8 @@ function onTreeBackgroundContext(event: MouseEvent): void {
     { label: '导入文件夹为新工作区…', action: () => void importFolderDialog() },
     { label: '导入文件到当前工作区…', action: () => void importFilesDialog() },
     { separator: true },
+    { label: '打开回收站', action: () => (ui.trashVisible = true) },
+    { separator: true },
     { label: '关闭当前工作区', action: () => void workspace.closeWorkspace() },
   ])
 }
@@ -205,6 +207,11 @@ onBeforeUnmount(() => {
         <button v-if="workspace.workspace" class="icon-btn" title="刷新文件树" @click="workspace.refreshAll()">
           <svg width="14" height="14" viewBox="0 0 16 16">
             <path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.5v2.8h-2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <button class="icon-btn" title="回收站" @click="ui.trashVisible = true">
+          <svg width="14" height="14" viewBox="0 0 16 16">
+            <path d="M2.5 4.5h11M6 4.5V3c0-.3.2-.5.5-.5h3c.3 0 .5.2.5.5v1.5M4.3 4.5l.5 7.8c0 .6.5 1 1 1h4.4c.5 0 1-.4 1-1l.5-7.8M6.7 7.2v3.8M9.3 7.2v3.8" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </button>
       </div>

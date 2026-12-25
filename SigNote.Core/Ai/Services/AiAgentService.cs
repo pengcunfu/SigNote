@@ -477,7 +477,7 @@ public sealed class AiAgentService : IDisposable
         sb.AppendLine("2. 读取或修改笔记前先用工具确认内容：读取用 read_file，查找用 search_files，列出文件用 list_files。");
         sb.AppendLine("3. 修改已有笔记时先用 read_file 读取原文，保留原有结构与风格，只改动需要改的部分。");
         sb.AppendLine("4. 新建笔记使用 write_file（mode=overwrite）；在已有笔记末尾追加内容使用 mode=append。");
-        sb.AppendLine("5. 除非用户明确要求，不要删除或重命名文件；删除只会移入系统回收站。");
+        sb.AppendLine("5. 除非用户明确要求，不要删除或重命名文件；删除只会移入回收站（可在应用内恢复）。");
         sb.AppendLine("6. 工具返回错误时如实向用户说明，不要编造不存在的文件或内容。");
         sb.AppendLine("7. 不要输出工作区之外的路径，也不要尝试访问工作区之外的文件。");
         return sb.ToString();

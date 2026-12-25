@@ -15,6 +15,8 @@ export interface Workspace {
   name: string
   path: string
   lastOpenedAt?: string | null
+  /** 封面：null 为默认渐变，preset:<id> 为预设渐变，file:<文件名> 为自定义图片 */
+  cover?: string | null
 }
 
 export interface FileEntry {
@@ -57,6 +59,15 @@ export interface SearchResult {
   matches: SearchMatch[]
   truncated: boolean
   filesSearched: number
+}
+
+export interface TrashEntry {
+  id: string
+  name: string
+  originalPath: string
+  isDir: boolean
+  deletedAt: string
+  size: number
 }
 
 export type ThemeName = 'light' | 'dark'
@@ -271,6 +282,8 @@ export interface MethodMap {
   'workspace.close': { params: undefined; result: { ok: boolean } }
   'workspace.recent': { params: undefined; result: { items: Workspace[]; currentId?: string | null } }
   'workspace.rename': { params: { id: string; name: string }; result: Workspace }
+  'workspace.setCover': { params: { id: string; cover: string | null }; result: Workspace }
+  'workspace.pickCover': { params: { id: string }; result: Workspace | null }
   'workspace.removeRecent': { params: { id: string }; result: { ok: boolean } }
   'workspace.pickFolder': { params: { title?: string } | undefined; result: { path?: string | null } }
 
@@ -307,6 +320,11 @@ export interface MethodMap {
     params: { workspaceId?: string; query: string; caseSensitive?: boolean }
     result: SearchResult
   }
+
+  'trash.list': { params: { workspaceId?: string } | undefined; result: { items: TrashEntry[] } }
+  'trash.restore': { params: { workspaceId?: string; id: string }; result: { path: string } }
+  'trash.delete': { params: { workspaceId?: string; id: string }; result: { ok: boolean } }
+  'trash.empty': { params: { workspaceId?: string } | undefined; result: { ok: boolean } }
 
   'settings.get': { params: undefined; result: AppSettings }
   'settings.update': { params: { patch: Partial<AppSettings> }; result: AppSettings }

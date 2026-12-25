@@ -228,7 +228,7 @@ public partial class WebShellWindow : Window
 
             ConfigureCore(core);
 
-            _resources = new WebResourceServer(environment, ResolveWorkspaceFile);
+            _resources = new WebResourceServer(environment, ResolveWorkspaceFile, ResolveWorkspaceCover);
             _resources.Attach(core);
 
             _bridge = new WebShellBridge(core, this);
@@ -264,6 +264,19 @@ public partial class WebShellWindow : Window
             if (workspace is null)
                 return null;
             return WorkspaceFileService.ResolvePath(workspace.Path, relativePath);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>files.local 封面解析器：只允许读取登记工作区对应的自定义封面图片。</summary>
+    private string? ResolveWorkspaceCover(string workspaceId)
+    {
+        try
+        {
+            return CoreServices.Workspaces.ResolveCoverFile(workspaceId);
         }
         catch
         {

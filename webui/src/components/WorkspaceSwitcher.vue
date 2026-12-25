@@ -18,8 +18,16 @@ function toggle(): void {
 
 async function choose(item: Workspace): Promise<void> {
   open.value = false
+  ui.workspaceHomeVisible = false
+  ui.trashVisible = false
   if (item.id === workspace.activeId) return
   await workspace.activateWorkspace(item.id)
+}
+
+function openHome(): void {
+  open.value = false
+  ui.trashVisible = false
+  ui.workspaceHomeVisible = true
 }
 
 async function createWorkspace(): Promise<void> {
@@ -119,6 +127,7 @@ async function remove(item: Workspace): Promise<void> {
         <div v-if="workspace.recent.length === 0" class="ws-empty">还没有工作区</div>
       </div>
       <div class="ws-menu-footer">
+        <button class="ws-action" @click="openHome">工作空间总览…</button>
         <button class="ws-action primary" @click="createWorkspace">新建工作区…</button>
         <button class="ws-action" @click="importFolder">导入文件夹为新工作区…</button>
         <button v-if="workspace.workspace" class="ws-action" @click="closeCurrent">关闭当前工作区</button>

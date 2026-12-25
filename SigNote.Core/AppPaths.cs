@@ -45,6 +45,9 @@ public static class AppPaths
 
     public static string WorkspacesFile => Path.Combine(UserDataDirectory, "workspaces.json");
 
+    /// <summary>工作区自定义封面图片目录。</summary>
+    public static string WorkspaceCoversDirectory => Path.Combine(UserDataDirectory, "workspace-covers");
+
     public static string SettingsFile => Path.Combine(UserDataDirectory, "settings.json");
 
     public static string SessionFile => Path.Combine(UserDataDirectory, "session.json");
@@ -66,6 +69,7 @@ public static class AppPaths
         Directory.CreateDirectory(UserDataDirectory);
         Directory.CreateDirectory(LocalDataDirectory);
         Directory.CreateDirectory(WorkspacesDirectory);
+        Directory.CreateDirectory(WorkspaceCoversDirectory);
         Directory.CreateDirectory(AiChatsDirectory);
         Directory.CreateDirectory(LogDirectory);
     }

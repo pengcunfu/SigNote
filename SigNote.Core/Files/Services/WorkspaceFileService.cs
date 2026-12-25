@@ -1,10 +1,9 @@
 using SigNote.Core.Files.Models;
-using Microsoft.VisualBasic.FileIO;
 
 namespace SigNote.Core.Files.Services;
 
 /// <summary>
-/// 工作区文件操作：路径越界校验、目录列举、新建 / 重命名 / 删除（进系统回收站）。
+/// 工作区文件操作：路径越界校验、目录列举、新建 / 重命名 / 删除（移入应用内回收站）。
 /// 所有对外路径都是相对工作区根目录的正斜杠路径。
 /// </summary>
 public static class WorkspaceFileService
@@ -248,23 +247,21 @@ public static class WorkspaceFileService
         return ToRelative(root, target);
     }
 
-    /// <summary>删除文件或文件夹；recycle=true 时进系统回收站。</summary>
+    /// <summary>删除文件或文件夹；recycle=true 时移入应用内回收站（工作区 .trash 目录，可恢复）。</summary>
     public static void Delete(string root, string relPath, bool recycle = true)
     {
         if (string.IsNullOrWhiteSpace(relPath))
             throw new ArgumentException("不能删除工作区根目录");
+        if (recycle)
+        {
+            TrashService.MoveToTrash(root, relPath);
+            return;
+        }
         string full = ResolvePath(root, relPath);
         bool isDir = Directory.Exists(full);
         if (!isDir && !File.Exists(full))
             throw new FileNotFoundException("要删除的文件不存在", relPath);
-        if (recycle)
-        {
-            if (isDir)
-                FileSystem.DeleteDirectory(full, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-            else
-                FileSystem.DeleteFile(full, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
-        }
-        else if (isDir)
+        if (isDir)
         {
             Directory.Delete(full, recursive: true);
         }

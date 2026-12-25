@@ -301,6 +301,31 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  async function setCover(id: string, cover: string | null): Promise<Workspace | null> {
+    const ui = useUiStore()
+    try {
+      const ws = await rpc.invoke('workspace.setCover', { id, cover })
+      await loadRecent()
+      return ws
+    } catch (error) {
+      ui.toast(`设置封面失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      return null
+    }
+  }
+
+  async function pickCover(id: string): Promise<Workspace | null> {
+    const ui = useUiStore()
+    try {
+      const ws = await rpc.invoke('workspace.pickCover', { id }, { timeoutMs: 0 })
+      if (!ws) return null
+      await loadRecent()
+      return ws
+    } catch (error) {
+      ui.toast(`选择封面失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      return null
+    }
+  }
+
   async function toggleDir(path: string): Promise<void> {
     const state = activeState.value
     if (!state) return
@@ -451,7 +476,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const label = entry.isDir ? `文件夹「${entry.name}」及其中的全部内容` : `「${stripExtension(entry.name)}」`
     const ok = await ui.confirm({
       title: '移入回收站？',
-      message: `将删除${label}，文件会被移入系统回收站。`,
+      message: `将删除${label}，文件会被移入回收站，可在回收站中恢复。`,
       confirmText: '移入回收站',
       danger: true,
     })
@@ -470,6 +495,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       tabs.onDeleted(wsId, entry.path)
       await refreshDir(parent, wsId)
       if (entry.isDir) void loadAllFiles(wsId)
+      ui.toast('已移入回收站，可在「回收站」中恢复', 'success', 2600)
     } catch (error) {
       ui.toast(`删除失败：${error instanceof Error ? error.message : String(error)}`, 'error')
     }
@@ -567,6 +593,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     closeWorkspace,
     removeRecent,
     renameWorkspace,
+    setCover,
+    pickCover,
     toggleDir,
     ensureExpanded,
     revealPath,

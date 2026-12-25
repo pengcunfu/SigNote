@@ -141,10 +141,26 @@ class MockTransport implements Transport {
         return { id: String(params.id ?? 'mock'), name: '示例工作区', path: 'D:\\笔记' }
       case 'workspace.rename':
         return { id: String(params.id ?? 'mock'), name: String(params.name ?? '示例工作区'), path: 'D:\\笔记' }
+      case 'workspace.setCover':
+        return {
+          id: String(params.id ?? 'mock'),
+          name: '示例工作区',
+          path: 'D:\\笔记',
+          cover: params.cover == null ? null : String(params.cover),
+        }
+      case 'workspace.pickCover':
+        return null
       case 'workspace.recent':
-        return { items: [{ id: 'mock', name: '示例工作区', path: 'D:\\笔记' }], currentId: 'mock' }
+        return { items: [{ id: 'mock', name: '示例工作区', path: 'D:\\笔记', cover: null }], currentId: 'mock' }
       case 'workspace.pickFolder':
         return { path: null }
+      case 'trash.list':
+        return { items: [] }
+      case 'trash.restore':
+        return { path: String(params.id ?? '') }
+      case 'trash.delete':
+      case 'trash.empty':
+        return { ok: true }
       case 'document.pickFiles':
         return { paths: [] }
       case 'files.tree': {

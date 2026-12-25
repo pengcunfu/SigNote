@@ -108,7 +108,7 @@ public sealed class AiToolExecutor
             """),
         new AiToolDefinition(
             "delete_file",
-            "删除工作区中的笔记或文件夹（移入系统回收站，可恢复）。仅在用户明确要求时使用。",
+            "删除工作区中的笔记或文件夹（移入回收站，可在应用内恢复）。仅在用户明确要求时使用。",
             """
             {
               "type": "object",
@@ -290,7 +290,7 @@ public sealed class AiToolExecutor
         if (rel.Length == 0)
             return Error("不能删除工作区根目录");
         WorkspaceFileService.Delete(_root, rel, recycle: true);
-        return Ok($"已将「{rel}」移入系统回收站。", $"删除「{rel}」");
+        return Ok($"已将「{rel}」移入回收站，可在应用内恢复。", $"删除「{rel}」");
     }
 
     private string NormalizeRelativeDir(string? raw)

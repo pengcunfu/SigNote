@@ -5,8 +5,9 @@ using SigNote.Core.Files.Models;
 namespace SigNote.Host.WebShell;
 
 /// <summary>
-/// 给 SPA 提供工作区内的图片 / 媒体文件（Markdown 中引用的本地图片）。
-/// 通过 https://files.local/get?workspaceId=...&amp;path=... 访问，宿主按工作区根目录做白名单与越界校验，支持 Range。
+/// 给 SPA 提供工作区内的图片 / 媒体文件（Markdown 中引用的本地图片）与工作区封面。
+/// 通过 https://files.local/get?workspaceId=...&amp;path=... 与 https://files.local/cover?workspaceId=... 访问，
+/// 宿主按工作区根目录 / 封面目录做白名单与越界校验，支持 Range。
 /// </summary>
 internal sealed class WebResourceServer : IDisposable
 {
@@ -21,13 +22,19 @@ internal sealed class WebResourceServer : IDisposable
 
     private readonly CoreWebView2Environment _environment;
     private readonly Func<string, string, string?> _resolve;
+    private readonly Func<string, string?>? _resolveCover;
     private CoreWebView2? _core;
 
     /// <param name="resolve">(workspaceId, relativePath) → 绝对路径；非法或越界时返回 null。</param>
-    public WebResourceServer(CoreWebView2Environment environment, Func<string, string, string?> resolve)
+    /// <param name="resolveCover">workspaceId → 自定义封面绝对路径；未设置或不存在时返回 null。</param>
+    public WebResourceServer(
+        CoreWebView2Environment environment,
+        Func<string, string, string?> resolve,
+        Func<string, string?>? resolveCover = null)
     {
         _environment = environment;
         _resolve = resolve;
+        _resolveCover = resolveCover;
     }
 
     public void Attach(CoreWebView2 core)
@@ -60,6 +67,11 @@ internal sealed class WebResourceServer : IDisposable
                     string workspaceId = GetQueryValue(uri.Query, "workspaceId") ?? "";
                     string relPath = GetQueryValue(uri.Query, "path") ?? "";
                     full = _resolve(workspaceId, relPath);
+                }
+                else if (string.Equals(uri.AbsolutePath, "/cover", StringComparison.OrdinalIgnoreCase))
+                {
+                    string workspaceId = GetQueryValue(uri.Query, "workspaceId") ?? "";
+                    full = _resolveCover?.Invoke(workspaceId);
                 }
             }
             catch

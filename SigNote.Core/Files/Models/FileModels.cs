@@ -10,6 +10,17 @@ public sealed class FileEntry
     public long MtimeMs { get; set; }
 }
 
+/// <summary>回收站中的一项：记录原位置、删除时间与占用空间。</summary>
+public sealed class TrashEntry
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string OriginalPath { get; set; } = "";
+    public bool IsDir { get; set; }
+    public string DeletedAt { get; set; } = "";
+    public long Size { get; set; }
+}
+
 /// <summary>文本编码 / 换行检测结果（供文档读写与搜索共用）。</summary>
 public static class FileKinds
 {

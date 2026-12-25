@@ -15,6 +15,19 @@ public sealed class WorkspaceService
 {
     private const int MaxRecent = 50;
     private const int MaxNameLength = 80;
+    private const string PresetCoverPrefix = "preset:";
+    private const string FileCoverPrefix = "file:";
+    private const long MaxCoverBytes = 20 * 1024 * 1024;
+
+    private static readonly HashSet<string> PresetCovers = new(StringComparer.Ordinal)
+    {
+        "aurora", "sunset", "ocean", "forest", "lavender", "rose", "sand", "midnight",
+    };
+
+    private static readonly HashSet<string> AllowedCoverExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp",
+    };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -33,20 +46,30 @@ public sealed class WorkspaceService
 
     private readonly string _file;
     private readonly string _root;
+    private readonly string _covers;
     private readonly object _gate = new();
     private Store _store;
 
-    public WorkspaceService(string? file = null, string? workspacesRoot = null)
+    public WorkspaceService(string? file = null, string? workspacesRoot = null, string? coversRoot = null)
     {
         _file = file ?? AppPaths.WorkspacesFile;
         _root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspacesRoot ?? AppPaths.WorkspacesDirectory));
+        string coverDir = coversRoot
+            ?? (file is null
+                ? AppPaths.WorkspaceCoversDirectory
+                : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)) ?? Path.GetTempPath(), "workspace-covers"));
+        _covers = Path.TrimEndingDirectorySeparator(Path.GetFullPath(coverDir));
         Directory.CreateDirectory(_root);
+        Directory.CreateDirectory(_covers);
         _store = Load();
         MigrateExternalWorkspaces();
     }
 
     /// <summary>工作区根目录（数据目录下的 Workspaces）。</summary>
     public string WorkspacesRoot => _root;
+
+    /// <summary>自定义封面图片目录。</summary>
+    public string CoversRoot => _covers;
 
     public Workspace? Current
     {
@@ -209,6 +232,139 @@ public sealed class WorkspaceService
         }
     }
 
+    /// <summary>
+    /// 设置工作区封面：null / 空字符串恢复默认渐变，preset:&lt;id&gt; 使用预设渐变，
+    /// file:&lt;文件名&gt; 使用已经导入到封面目录的图片。切换封面时会清理旧的自定义图片。
+    /// </summary>
+    public Workspace SetCover(string id, string? cover)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("工作区 Id 不能为空");
+        string? normalized = NormalizeCover(cover);
+        lock (_gate)
+        {
+            Workspace workspace = _store.Items.FirstOrDefault(w => w.Id == id)
+                ?? throw new InvalidOperationException("工作区不存在或已被移除");
+            string? oldCover = workspace.Cover;
+            if (!string.Equals(oldCover, normalized, StringComparison.Ordinal))
+            {
+                workspace.Cover = normalized;
+                Save();
+                DeleteCoverFile(oldCover);
+            }
+            return workspace;
+        }
+    }
+
+    /// <summary>把外部图片复制到封面目录并设为工作区封面。</summary>
+    public Workspace PickCover(string id, string sourcePath)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("工作区 Id 不能为空");
+        if (string.IsNullOrWhiteSpace(sourcePath))
+            throw new InvalidOperationException("图片路径不能为空");
+        string source = Path.GetFullPath(sourcePath.Trim());
+        if (!File.Exists(source))
+            throw new InvalidOperationException($"图片不存在：{source}");
+        string ext = Path.GetExtension(source).ToLowerInvariant();
+        if (!AllowedCoverExtensions.Contains(ext))
+            throw new InvalidOperationException("仅支持 png、jpg、jpeg、webp、gif、bmp 格式的图片");
+        long length = new FileInfo(source).Length;
+        if (length <= 0)
+            throw new InvalidOperationException("图片文件为空");
+        if (length > MaxCoverBytes)
+            throw new InvalidOperationException("封面图片不能超过 20 MB");
+
+        lock (_gate)
+        {
+            Workspace workspace = _store.Items.FirstOrDefault(w => w.Id == id)
+                ?? throw new InvalidOperationException("工作区不存在或已被移除");
+            string fileName = $"{workspace.Id}-{Guid.NewGuid().ToString("N")[..8]}{ext}";
+            string target = Path.Combine(_covers, fileName);
+            try
+            {
+                File.Copy(source, target, overwrite: false);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"保存封面失败：{ex.Message}", ex);
+            }
+            string? oldCover = workspace.Cover;
+            workspace.Cover = FileCoverPrefix + fileName;
+            Save();
+            DeleteCoverFile(oldCover);
+            return workspace;
+        }
+    }
+
+    /// <summary>解析工作区自定义封面图片的完整路径；未设置图片封面或文件不存在时返回 null。</summary>
+    public string? ResolveCoverFile(string workspaceId)
+    {
+        Workspace? workspace;
+        lock (_gate)
+            workspace = _store.Items.FirstOrDefault(w => w.Id == workspaceId);
+        string? cover = workspace?.Cover;
+        if (cover is null || !cover.StartsWith(FileCoverPrefix, StringComparison.Ordinal))
+            return null;
+        string fileName = cover[FileCoverPrefix.Length..];
+        if (!IsSafeCoverFileName(fileName))
+            return null;
+        string full = Path.Combine(_covers, fileName);
+        return File.Exists(full) ? full : null;
+    }
+
+    private string? NormalizeCover(string? cover)
+    {
+        if (string.IsNullOrWhiteSpace(cover))
+            return null;
+        string value = cover.Trim();
+        if (value.StartsWith(PresetCoverPrefix, StringComparison.Ordinal))
+        {
+            string preset = value[PresetCoverPrefix.Length..];
+            if (!PresetCovers.Contains(preset))
+                throw new InvalidOperationException("不支持的封面预设");
+            return PresetCoverPrefix + preset;
+        }
+        if (value.StartsWith(FileCoverPrefix, StringComparison.Ordinal))
+        {
+            string fileName = value[FileCoverPrefix.Length..];
+            if (!IsSafeCoverFileName(fileName) || !File.Exists(Path.Combine(_covers, fileName)))
+                throw new InvalidOperationException("封面图片不存在，请重新选择");
+            return FileCoverPrefix + fileName;
+        }
+        throw new InvalidOperationException("不支持的封面格式");
+    }
+
+    private static bool IsSafeCoverFileName(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+            return false;
+        if (fileName is "." or "..")
+            return false;
+        if (fileName.IndexOfAny(['/', '\\']) >= 0)
+            return false;
+        return string.Equals(Path.GetFileName(fileName), fileName, StringComparison.Ordinal);
+    }
+
+    private void DeleteCoverFile(string? cover)
+    {
+        if (cover is null || !cover.StartsWith(FileCoverPrefix, StringComparison.Ordinal))
+            return;
+        string fileName = cover[FileCoverPrefix.Length..];
+        if (!IsSafeCoverFileName(fileName))
+            return;
+        try
+        {
+            string full = Path.Combine(_covers, fileName);
+            if (File.Exists(full))
+                File.Delete(full);
+        }
+        catch
+        {
+            // 清理旧封面失败忽略
+        }
+    }
+
     /// <summary>关闭当前工作区（不删除磁盘文件，保留在最近列表里）。</summary>
     public void Close()
     {
@@ -223,10 +379,13 @@ public sealed class WorkspaceService
     {
         lock (_gate)
         {
+            Workspace? removed = _store.Items.FirstOrDefault(w => w.Id == id);
             _store.Items.RemoveAll(w => w.Id == id);
             if (_store.CurrentId == id)
                 _store.CurrentId = null;
             Save();
+            if (removed is not null)
+                DeleteCoverFile(removed.Cover);
         }
     }
 
@@ -235,10 +394,15 @@ public sealed class WorkspaceService
     {
         lock (_gate)
         {
+            List<Workspace> missing = _store.Items.Where(w => !Directory.Exists(w.Path)).ToList();
+            if (missing.Count == 0)
+                return;
             _store.Items.RemoveAll(w => !Directory.Exists(w.Path));
             if (_store.CurrentId is not null && _store.Items.All(w => w.Id != _store.CurrentId))
                 _store.CurrentId = null;
             Save();
+            foreach (Workspace item in missing)
+                DeleteCoverFile(item.Cover);
         }
     }
 

@@ -195,6 +195,96 @@ public class WorkspaceServiceTests : IDisposable
         Assert.True(File.Exists(Path.Combine(ws.Path, "legacy.md")));
         Assert.Equal("legacy1", service.Current?.Id);
     }
+
+    [Fact]
+    public void SetCover_PresetPersistsAndRejectsUnknown()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+
+        Workspace updated = service.SetCover(ws.Id, "preset:ocean");
+        Assert.Equal("preset:ocean", updated.Cover);
+        Assert.Equal("preset:ocean", NewService().Get(ws.Id)?.Cover);
+
+        Workspace cleared = service.SetCover(ws.Id, null);
+        Assert.Null(cleared.Cover);
+
+        Assert.Throws<InvalidOperationException>(() => service.SetCover(ws.Id, "preset:unknown"));
+        Assert.Throws<InvalidOperationException>(() => service.SetCover(ws.Id, "http://example.com/a.png"));
+        Assert.Throws<InvalidOperationException>(() => service.SetCover("missing", "preset:ocean"));
+    }
+
+    [Fact]
+    public void PickCover_CopiesIntoCoverDirectoryAndResolves()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+        string source = Path.Combine(_ws.Root, "cover.PNG");
+        File.WriteAllBytes(source, [0x89, 0x50, 0x4E, 0x47]);
+
+        Workspace updated = service.PickCover(ws.Id, source);
+
+        Assert.NotNull(updated.Cover);
+        Assert.StartsWith("file:", updated.Cover);
+        Assert.True(File.Exists(source));
+        string? resolved = service.ResolveCoverFile(ws.Id);
+        Assert.NotNull(resolved);
+        Assert.StartsWith(Path.GetFullPath(service.CoversRoot), resolved!, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(resolved));
+        Assert.Equal("file:", updated.Cover![..5]);
+        Assert.Equal(".png", Path.GetExtension(resolved));
+    }
+
+    [Fact]
+    public void SetCover_ReplacingImageDeletesOldFile()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+        string source = Path.Combine(_ws.Root, "cover.jpg");
+        File.WriteAllBytes(source, [0xFF, 0xD8, 0xFF]);
+
+        Workspace picked = service.PickCover(ws.Id, source);
+        string? firstFile = service.ResolveCoverFile(ws.Id);
+        Assert.NotNull(firstFile);
+
+        service.SetCover(ws.Id, "preset:aurora");
+        Assert.False(File.Exists(firstFile));
+        Assert.Null(service.ResolveCoverFile(ws.Id));
+
+        service.PickCover(ws.Id, source);
+        string? secondFile = service.ResolveCoverFile(ws.Id);
+        Assert.NotNull(secondFile);
+        service.PickCover(ws.Id, source);
+        Assert.False(File.Exists(secondFile));
+    }
+
+    [Fact]
+    public void RemoveRecent_DeletesCustomCoverFile()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+        string source = Path.Combine(_ws.Root, "cover.webp");
+        File.WriteAllBytes(source, [1, 2, 3]);
+        service.PickCover(ws.Id, source);
+        string? coverFile = service.ResolveCoverFile(ws.Id);
+        Assert.NotNull(coverFile);
+
+        service.RemoveRecent(ws.Id);
+
+        Assert.False(File.Exists(coverFile));
+    }
+
+    [Fact]
+    public void PickCover_RejectsUnsupportedFile()
+    {
+        var service = NewService();
+        Workspace ws = service.Create("Java");
+        string source = Path.Combine(_ws.Root, "note.txt");
+        File.WriteAllText(source, "hello");
+
+        Assert.Throws<InvalidOperationException>(() => service.PickCover(ws.Id, source));
+        Assert.Throws<InvalidOperationException>(() => service.PickCover(ws.Id, Path.Combine(_ws.Root, "missing.png")));
+    }
 }
 
 public class DocumentServiceTests : IDisposable

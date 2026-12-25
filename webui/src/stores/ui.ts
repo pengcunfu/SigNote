@@ -42,6 +42,10 @@ export const useUiStore = defineStore('ui', () => {
   const authVisible = ref(false)
   const profileVisible = ref(false)
   const sidebarTab = ref<SidebarTab>('files')
+  /** 中间区域的「工作空间」页面（可在有标签页时主动打开） */
+  const workspaceHomeVisible = ref(false)
+  /** 中间区域的「回收站」页面 */
+  const trashVisible = ref(false)
   /** 右侧 AI 助手面板：首次打开后保持挂载，隐藏时保留对话与滚动位置 */
   const aiVisible = ref(false)
   const aiMounted = ref(false)
@@ -139,6 +143,8 @@ export const useUiStore = defineStore('ui', () => {
     authVisible,
     profileVisible,
     sidebarTab,
+    workspaceHomeVisible,
+    trashVisible,
     aiVisible,
     aiMounted,
     searchFocusTick,

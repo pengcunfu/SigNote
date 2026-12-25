@@ -65,6 +65,12 @@ function onContextMenu(event: MouseEvent, tabId: string): void {
   ])
 }
 
+function selectTab(tabId: string): void {
+  ui.workspaceHomeVisible = false
+  ui.trashVisible = false
+  tabs.activate(tabId)
+}
+
 async function closeAll(): Promise<void> {
   for (const tab of [...tabs.tabs]) {
     await tabs.closeTab(tab.id)
@@ -93,7 +99,7 @@ watch(
         :class="{ active: tab.id === tabs.activeId }"
         :data-tab-id="tab.id"
         :title="tab.path"
-        @click="tabs.activate(tab.id)"
+        @click="selectTab(tab.id)"
         @auxclick="onAuxClick($event, tab.id)"
         @contextmenu.prevent="onContextMenu($event, tab.id)"
       >
